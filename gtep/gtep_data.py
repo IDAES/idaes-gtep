@@ -29,9 +29,8 @@ from prescient.data.providers import gmlc_data_provider
 from gtep.utils import (
     generate_period_structure_dict,
     load_period_structure_from_json,
-    check_period_structure_consistency,
-    check_commitment_periods_match_duration,
-    check_single_dispatch_period,
+    warn_if_commitment_periods_not_hourly,
+    warn_if_dispatch_periods_not_hourly,
 )
 
 logger = logging.getLogger("gtep.gtep_data")
@@ -181,16 +180,14 @@ class ExpansionPlanningData:
                 f"for representative period(s) {missing_reps}."
             )
 
-        # Check that commitment and dispatch durations add up, that
-        # commitment periods are one hour long (time-series data are
-        # indexed by commitment period), and that there is one
-        # dispatch period per commitment period.
-        # [TODO: Remove the last two restrictions once time-series
-        # data are mapped to commitment/dispatch periods by time
-        # offset.]
-        check_period_structure_consistency(period_dict)
-        check_commitment_periods_match_duration(period_dict)
-        check_single_dispatch_period(period_dict)
+        # Warn if commitment or dispatch periods are not one hour
+        # long: time-series data are currently read as one hourly
+        # value per commitment period. (ExpansionPlanningModel checks
+        # that commitment and dispatch durations add up.)
+        # [TODO: Remove this restriction once time-series data are
+        # mapped to commitment/dispatch periods by time offset.]
+        warn_if_commitment_periods_not_hourly(period_dict)
+        warn_if_dispatch_periods_not_hourly(period_dict)
 
         # Duration (in hours) of each representative period, indexed
         # by representative period number (1, 2, ...).
@@ -273,10 +270,16 @@ class ExpansionPlanningData:
         # Number of data steps to load and the number of steps in
         # each representative period. These come from num_days and
         # the representative period durations, not from
-        # simulation_objects.csv.
+        # simulation_objects.csv. Commitment period c reads data step
+        # c - 1, so each slice holds at least one step per commitment
+        # period; this only matters when commitment periods are not
+        # one hour long (see the warning above).
         total_num_steps = int(prescient_options.num_days * 24 * 60 / sced_freq_min)
         steps_per_rep = {
-            rep: int(duration * 60 / sced_freq_min)
+            rep: max(
+                int(duration * 60 / sced_freq_min),
+                period_dict["number_commitment"][rep],
+            )
             for rep, duration in rep_durations.items()
         }
 

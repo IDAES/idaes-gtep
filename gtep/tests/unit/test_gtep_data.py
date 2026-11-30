@@ -20,8 +20,8 @@ import pyomo.common.unittest as unittest
 
 from gtep.gtep_data import ExpansionPlanningData
 from gtep.utils import (
-    check_commitment_periods_match_duration,
-    check_single_dispatch_period,
+    warn_if_commitment_periods_not_hourly,
+    warn_if_dispatch_periods_not_hourly,
 )
 
 curr_dir = Path(__file__).resolve().parent
@@ -218,7 +218,6 @@ class TestExpansionPlanningData(unittest.TestCase):
                         len(p_max["values"]), testObject.duration_representative_period
                     )
 
-
     def test_weights_scaled_to_full_year_proportional(self):
         # Relative weights of 2 and 1 should keep their ratio while
         # covering 8760 hours in total.
@@ -361,44 +360,51 @@ class TestExpansionPlanningData(unittest.TestCase):
                 },
             )
 
-    def test_num_commit_not_equal_duration_raises(self):
-        # Commitment periods must currently be one hour long.
+    def test_num_commit_not_equal_duration_warns(self):
+        # Commitment periods that are not one hour long should log a
+        # warning, but the data should still load.
         testObject = ExpansionPlanningData(
             num_reps=2,
             num_commit=6,
             num_dispatch=1,
             duration_representative_period=2,
         )
-        with self.assertRaises(ValueError) as cm:
+        with self.assertLogs("gtep.utils", level="WARNING") as cm:
             testObject.load_prescient(
                 data_path=input_data_source,
                 representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
             )
-        self.assertIn("must equal the representative period duration", str(cm.exception))
+        self.assertTrue(any("one-hour commitment periods" in msg for msg in cm.output))
+        self.assertEqual(len(testObject.representative_data), 2)
 
-    def test_check_commitment_periods_match_duration(self):
-        # A period structure with 12-hour commitment periods should
-        # be rejected.
+    def test_warn_if_commitment_periods_not_hourly(self):
+        # A period structure with 12-hour commitment periods in
+        # representative period 2 should log a warning that names
+        # only that period.
         period_dict = {
-            "number_representative": 2,
-            "number_commitment": {1: 24, 2: 2},
-            "duration_representative_period": {1: 24, 2: 24},
+            "duration_commitment": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {1: 12, 2: 12},
+            },
         }
-        with self.assertRaises(ValueError) as cm:
-            check_commitment_periods_match_duration(period_dict)
-        self.assertIn("Representative period 2", str(cm.exception))
-        self.assertNotIn("Representative period 1", str(cm.exception))
+        with self.assertLogs("gtep.utils", level="WARNING") as cm:
+            not_hourly = warn_if_commitment_periods_not_hourly(period_dict)
+        self.assertEqual(not_hourly, [(2, 1, 12), (2, 2, 12)])
+        self.assertIn("Representative period 2: 2 of 2", cm.output[0])
+        self.assertNotIn("Representative period 1", cm.output[0])
 
         # A period structure with one-hour commitment periods should
-        # pass.
+        # not log a warning.
         period_dict = {
-            "number_representative": 2,
-            "number_commitment": {1: 24, 2: 168},
-            "duration_representative_period": {1: 24, 2: 168},
+            "duration_commitment": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 169)},
+            },
         }
-        check_commitment_periods_match_duration(period_dict)
+        with self.assertNoLogs("gtep.utils", level="WARNING"):
+            not_hourly = warn_if_commitment_periods_not_hourly(period_dict)
+        self.assertEqual(not_hourly, [])
 
-    
     def test_representative_period_past_end_of_data_raises(self):
         # A one-week period starting December 28 runs past the end of
         # the loaded data.
