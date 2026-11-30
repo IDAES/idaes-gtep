@@ -490,7 +490,7 @@ class TestGTEP(unittest.TestCase):
                 "stages": 1,
                 "num_reps": 2,
                 "num_commit": 3,
-                "num_dispatch": 4,
+                "num_dispatch": 1,
                 "duration_representative_period": 3,
             },
             include_cost_data=True,
@@ -498,26 +498,30 @@ class TestGTEP(unittest.TestCase):
 
         # Assert that all values are as expected
         self.assertEqual(modObject.num_commit[1], 3)
-        self.assertEqual(modObject.num_dispatch[2][3], 4)
+        self.assertEqual(modObject.num_dispatch[2][3], 1)
         self.assertEqual(modObject.duration_representative_period[1], 3)
         self.assertEqual(modObject.duration_commitment[1][2], 1)
-        self.assertEqual(modObject.duration_dispatch[2][3][4], 15)
+        self.assertEqual(modObject.duration_dispatch[2][3][1], 60)
 
-        # Test custom period structure dictionary with irregular
-        # values.
+        # Test a custom period structure dictionary in which the two
+        # representative periods have different durations (24 and 18
+        # hours), with one-hour commitment periods and one dispatch
+        # period per commitment period.
         period_dict = {
             "number_representative": 2,
-            "number_commitment": {1: 2, 2: 3},
-            "number_dispatch": {1: {1: 3, 2: 2}, 2: {1: 2, 2: 3, 3: 2}},
+            "number_commitment": {1: 24, 2: 18},
+            "number_dispatch": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 19)},
+            },
             "duration_representative_period": {1: 24, 2: 18},
-            "duration_commitment": {1: {1: 12, 2: 12}, 2: {1: 6, 2: 6, 3: 6}},
+            "duration_commitment": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 19)},
+            },
             "duration_dispatch": {
-                1: {1: {1: 360, 2: 180, 3: 180}, 2: {1: 360, 2: 360}},
-                2: {
-                    1: {1: 180, 2: 180},
-                    2: {1: 120, 2: 120, 3: 120},
-                    3: {1: 180, 2: 180},
-                },
+                1: {com: {1: 60} for com in range(1, 25)},
+                2: {com: {1: 60} for com in range(1, 19)},
             },
         }
 
@@ -539,13 +543,12 @@ class TestGTEP(unittest.TestCase):
 
             # Assert that we have the correct reading of the structure
             self.assertEqual(modObject.num_reps, 2)
-            self.assertEqual(modObject.num_commit[2], 3)
-            self.assertEqual(modObject.num_dispatch[2][2], 3)
-            self.assertEqual(modObject.duration_commitment[2][2], 6)
-            self.assertEqual(modObject.duration_dispatch[2][2][3], 120)
+            self.assertEqual(modObject.num_commit[2], 18)
+            self.assertEqual(modObject.num_dispatch[2][5], 1)
+            self.assertEqual(modObject.duration_commitment[2][5], 1)
+            self.assertEqual(modObject.duration_dispatch[1][3][1], 60)
+            self.assertEqual(modObject.duration_representative_period[1], 24)
             self.assertEqual(modObject.duration_representative_period[2], 18)
-            self.assertEqual(modObject.duration_dispatch[1][1][2], 180)
-            self.assertEqual(modObject.duration_commitment[1][2], 12)
 
     def test_period_structure_consistency_errors(self):
 
@@ -592,24 +595,85 @@ class TestGTEP(unittest.TestCase):
             with open(json_path, "w") as f:
                 json.dump(period_dict, f, indent=2)
 
-            # Create the data object using the temporary period
-            # structure file, but do not instantiate the model.
-            dataObject, dataProcessingObject = create_data(
-                planning_data_args={
-                    "period_structure_json_file": str(json_path),
-                },
-                include_cost_data=True,
-            )
-
-            # Assert that the sum of commitment durations (20hr) does
-            # not match the representative period duration (18hr)
+            # Assert that the sum of commitment durations does not
+            # match the representative period duration. The data
+            # loader checks the period structure, so the error is
+            # raised while loading the data.
             with self.assertRaises(ValueError) as cm:
-                ExpansionPlanningModel(data=dataObject, cost_data=dataProcessingObject)
+                create_data(
+                    planning_data_args={
+                        "period_structure_json_file": str(json_path),
+                    },
+                    include_cost_data=True,
+                )
 
             self.assertIn(
                 "Period structure consistency check failed:\n\nERROR: Found (2) mismatches for commitment period duration:",
                 str(cm.exception),
             )
+
+    def test_variable_length_representative_periods(self):
+        # A 24-hour and a 48-hour representative period with equal
+        # user weights should occur equally often, so each gets a
+        # weight of 8760 / (24 + 48) and the 48-hour period covers
+        # 2/3 of the year's hours.
+        period_dict = {
+            "number_representative": 2,
+            "number_commitment": {1: 24, 2: 48},
+            "number_dispatch": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 49)},
+            },
+            "duration_representative_period": {1: 24, 2: 48},
+            "duration_commitment": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 49)},
+            },
+            "duration_dispatch": {
+                1: {com: {1: 60} for com in range(1, 25)},
+                2: {com: {1: 60} for com in range(1, 49)},
+            },
+        }
+
+        with TempfileManager.new_context() as tempfile:
+            temp_dir = Path(tempfile.mkdtemp())
+            json_path = temp_dir / "test_variable_length_period_structure.json"
+            with open(json_path, "w") as f:
+                json.dump(period_dict, f, indent=2)
+
+            modObject = create_model(
+                planning_data_args={
+                    "stages": 1,
+                    "period_structure_json_file": str(json_path),
+                },
+                prescient_data_args={
+                    "representative_dates": [
+                        "2020-01-28 00:00",
+                        "2020-07-05 00:00",
+                    ],
+                    "representative_weights": {
+                        "2020-01-28 00:00": 1,
+                        "2020-07-05 00:00": 1,
+                    },
+                },
+                include_cost_data=True,
+            )
+
+            m = modObject.model
+            self.assertAlmostEqual(value(m.weights[1]), 121.666667, places=5)
+            self.assertAlmostEqual(value(m.weights[2]), 121.666667, places=5)
+
+            rep_blocks = m.investmentStage[1].representativePeriod
+            self.assertEqual(value(rep_blocks[1].representativePeriodLength), 24)
+            self.assertEqual(value(rep_blocks[2].representativePeriodLength), 48)
+            self.assertEqual(len(rep_blocks[1].commitmentPeriods), 24)
+            self.assertEqual(len(rep_blocks[2].commitmentPeriods), 48)
+
+            # Hours covered by each period: weight * duration
+            hours_1 = value(m.weights[1]) * 24
+            hours_2 = value(m.weights[2]) * 48
+            self.assertAlmostEqual(hours_1 + hours_2, 8760)
+            self.assertAlmostEqual(hours_2 / (hours_1 + hours_2), 2 / 3)
 
     def test_with_cost_data_and_hydro(self):
         # This test verifies that the expansion planning model can be

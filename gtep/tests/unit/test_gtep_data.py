@@ -11,6 +11,7 @@
 # for full copyright and license information.
 #################################################################################
 
+import json
 import tempfile
 import pandas as pd
 from pathlib import Path
@@ -18,7 +19,10 @@ from pathlib import Path
 import pyomo.common.unittest as unittest
 
 from gtep.gtep_data import ExpansionPlanningData
-from gtep.utils import check_commitment_periods_match_duration
+from gtep.utils import (
+    check_commitment_periods_match_duration,
+    check_single_dispatch_period,
+)
 
 curr_dir = Path(__file__).resolve().parent
 input_data_source = (curr_dir / ".." / ".." / "data" / "5bus").resolve()
@@ -431,6 +435,63 @@ class TestExpansionPlanningData(unittest.TestCase):
         self.assertFalse(
             any("Period_Resolution for DAY_AHEAD" in msg for msg in cm.output)
         )
+
+    def test_variable_length_weights_proportional(self):
+        # A 24-hour period with weight 2 and a 48-hour period with
+        # weight 1 should keep the 2:1 ratio of occurrences:
+        # 8760 / (2 * 24 + 1 * 48) = 91.25 per unit of weight.
+        period_dict = {
+            "number_representative": 2,
+            "number_commitment": {1: 24, 2: 48},
+            "number_dispatch": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 49)},
+            },
+            "duration_representative_period": {1: 24, 2: 48},
+            "duration_commitment": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 49)},
+            },
+            "duration_dispatch": {
+                1: {com: {1: 60} for com in range(1, 25)},
+                2: {com: {1: 60} for com in range(1, 49)},
+            },
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdirname:
+            json_path = Path(tmpdirname) / "period_structure.json"
+            with open(json_path, "w") as f:
+                json.dump(period_dict, f)
+
+            testObject = ExpansionPlanningData(
+                period_structure_json_file=str(json_path)
+            )
+            testObject.load_prescient(
+                data_path=input_data_source,
+                representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+                representative_weights={
+                    "2020-01-28 00:00": 2,
+                    "2020-07-05 00:00": 1,
+                },
+            )
+
+        weights = testObject.representative_weights_dict
+        self.assertAlmostEqual(weights["2020-01-28 00:00"], 182.5)
+        self.assertAlmostEqual(weights["2020-07-05 00:00"], 91.25)
+
+    def test_duplicate_representative_dates_raise(self):
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=24,
+            num_dispatch=1,
+            duration_representative_period=24,
+        )
+        with self.assertRaises(ValueError) as cm:
+            testObject.load_prescient(
+                data_path=input_data_source,
+                representative_dates=["2020-01-28 00:00", "2020-01-28 00:00"],
+            )
+        self.assertIn("appear more than once", str(cm.exception))
 
     def test_import_load_scaling_normal(self):
         # Test successful passthrough of load scaling function.

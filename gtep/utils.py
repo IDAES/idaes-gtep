@@ -183,6 +183,34 @@ def check_commitment_periods_match_duration(period_dict):
         )
 
 
+def check_single_dispatch_period(period_dict):
+    """This method checks that every commitment period has exactly
+    one dispatch period. GTEP currently defines time-series data per
+    commitment period, so extra dispatch periods would all see the
+    same data. It raises ValueError with details if any commitment
+    period has more than one dispatch period.
+
+    [TODO: Remove this restriction once time-series data are mapped
+    to dispatch periods by time offset.]
+    """
+
+    errors = [
+        f"  - Representative period {rep}, commitment period {com}: "
+        f"{n_dispatch} dispatch periods"
+        for rep, commitments in period_dict["number_dispatch"].items()
+        for com, n_dispatch in commitments.items()
+        if n_dispatch != 1
+    ]
+
+    if errors:
+        raise ValueError(
+            "GTEP currently supports only one dispatch period per commitment "
+            "period (num_dispatch=1). Additional dispatch periods would all use "
+            "the same time-series data as their commitment period:\n"
+            + "\n".join(errors)
+        )
+
+
 def check_period_structure_consistency(period_dict):
     """This method checks that the sum of commitment and dispatch
     durations equals the representative and commitment period
