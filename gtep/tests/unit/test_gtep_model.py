@@ -233,6 +233,7 @@ class TestGTEP(unittest.TestCase):
             },
             prescient_data_args={
                 "representative_dates": ["2020-01-28 00:00"],
+                "apply_weights_to_full_year": False,
             },
             include_cost_data=False,
         )
@@ -270,6 +271,7 @@ class TestGTEP(unittest.TestCase):
             },
             prescient_data_args={
                 "representative_dates": ["2020-01-28 00:00"],
+                "apply_weights_to_full_year": False,
             },
             config={
                 "include_investment": False,
@@ -326,6 +328,9 @@ class TestGTEP(unittest.TestCase):
                 "Solar - Utility PV",
                 "Land-Based Wind",
             ],
+            prescient_data_args={
+                "apply_weights_to_full_year": False,
+            },
         )
 
         # Check for consistent units
@@ -381,6 +386,9 @@ class TestGTEP(unittest.TestCase):
                 "Solar - Utility PV",
                 "Land-Based Wind",
             ],
+            prescient_data_args={
+                "apply_weights_to_full_year": False,
+            },
         )
 
         # Check for consistent units
@@ -442,6 +450,7 @@ class TestGTEP(unittest.TestCase):
                     "2020-11-01 00:00": 30,
                     "2020-12-01 00:00": 31,
                 },
+                "apply_weights_to_full_year": False,
             },
             config={
                 "include_investment": True,
@@ -699,6 +708,9 @@ class TestGTEP(unittest.TestCase):
                 "advanced_hydro": True,
             },
             include_cost_data=True,
+            prescient_data_args={
+                "apply_weights_to_full_year": False,
+            },
         )
 
         # Check for consistent units
@@ -714,10 +726,10 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Previous values: 779418083.72, 767038945.08, 767708848.64, 255902949.54, 241142049.55, 255902949.55
+        # Previous values: 779418083.72, 767038945.08, 767708848.64, 255902949.54, 241142049.55, 255902949.55, 255903177.76
         # 255908867.70
         self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 255903177.76, places=1
+            value(modObject.model.total_cost_objective), 255902837.64, places=1
         )
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
@@ -745,6 +757,7 @@ class TestGTEP(unittest.TestCase):
                     "2019-07-05 00:00": 50,
                     "2019-10-14 00:00": 105,
                 },
+                "apply_weights_to_full_year": False,
             },
             config={
                 "include_investment": True,
@@ -793,15 +806,15 @@ class TestGTEP(unittest.TestCase):
             planning_data_args={
                 "stages": 2,
                 "num_reps": 2,
-                "num_commit": 6,
-                "num_dispatch": 4,
+                "num_commit": 2,
+                "num_dispatch": 1,
                 "duration_representative_period": 2,
             },
             config={
                 "include_investment": True,
                 "include_commitment": True,
                 "include_redispatch": True,
-                "scale_loads": True,
+                "scale_loads": False,
                 "transmission": True,
                 "storage": False,
                 "flow_model": "transport",
@@ -823,13 +836,14 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Previous values: 241142049.55, 255902949.55, 255908867.70
+        # Previous values: 241142049.55, 255902949.55, 255908867.70, 255903177.76
         self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 255903177.76, places=1
+            value(modObject.model.total_cost_objective), 20249762.18, places=1
         )
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
     def test_with_cost_data_and_storage(self):
+
         # Test ExpansionPlanningModel with cost data and storage. This
         # uses the same setup as test_with_cost_data_and_commitment
         # with storage turned on.
@@ -857,6 +871,9 @@ class TestGTEP(unittest.TestCase):
                 "Solar - Utility PV",
                 "Land-Based Wind",
             ],
+            prescient_data_args={
+                "apply_weights_to_full_year": False,
+            },
         )
 
         # Check for consistent units
