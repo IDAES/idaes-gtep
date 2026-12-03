@@ -118,9 +118,51 @@ def add_representative_period_logical_constraints(b, rep_per):
             ramp_rate_mw_per_min * commitment_duration_min / thermal_capacity_mw
         )
 
-    # [TODO: This needs to be updated for variable length
-    # commitment periods. Do this by (pre) processing the set of
-    # commitment periods for req_shutdown_periods.]
+    commitment_periods = list(b.commitmentPeriods)
+    num_commitment_periods = len(commitment_periods)
+
+    # With cyclic commitment, the representative period is assumed to
+    # repeat, so the last commitment period comes before the first one.
+    # A single commitment period has nothing to link to.
+    cyclic = m.config["include_cyclic_commitment"] and num_commitment_periods > 1
+
+    def previous_periods(commitmentPeriod, num_periods):
+        """Return up to num_periods commitment periods before
+        commitmentPeriod, most recent first.
+
+        Without cyclic commitment, the list stops at the first commitment
+        period. With cyclic commitment, it wraps around to the last
+        commitment period, and holds at most num_commitment_periods - 1
+        periods so that no period is counted twice.
+
+        `num_periods` argument is the minimum up or down time
+        """
+        idx = commitment_periods.index(commitmentPeriod)
+        if cyclic:
+            # cyclic loop sback around in reverse order
+            # so if commitmentPeriod = 2 then idx = 1; if
+            # num_commitment_periods = 8 and num_periods = 4,
+            # then commitmentPeriod =2 returns the commitment periods
+            # indexed by the set [1, 0, 7, 6]
+            num_periods = min(num_periods, num_commitment_periods - 1)
+            return [
+                commitment_periods[(idx - k) % num_commitment_periods]
+                for k in range(1, num_periods + 1)
+            ]
+        num_periods = min(num_periods, idx)
+        return [commitment_periods[idx - k] for k in range(1, num_periods + 1)]
+
+    def gen_state(commitmentPeriod, state, thermalGen):
+        """Return the indicator variable of a generator state disjunct
+        (genOn, genStartup, genShutdown, or genOff) in a commitment
+        period."""
+        return getattr(b.commitmentPeriod[commitmentPeriod], state)[
+            thermalGen
+        ].indicator_var
+
+    # [TODO: The required numbers of periods below need to be updated
+    # for variable length commitment periods. Do this by (pre)
+    # processing the set of commitment periods for req_shutdown_periods.]
     @b.LogicalConstraint(b.commitmentPeriods, m.thermalGenerators)
     def consistent_commitment_shutdown(b, commitmentPeriod, thermalGen):
         req_shutdown_periods = ceil(
@@ -129,55 +171,39 @@ def add_representative_period_logical_constraints(b, rep_per):
                 b, m.rampDownRates[thermalGen], commitmentPeriod, thermalGen
             )
         )
+        prev_periods = previous_periods(commitmentPeriod, req_shutdown_periods)
+        if not prev_periods:
+            return pyo.LogicalConstraint.Skip
         return (
             pyo.atmost(
                 req_shutdown_periods - 1,
-                [
-                    b.commitmentPeriod[commitmentPeriod - j - 1]
-                    .genShutdown[thermalGen]
-                    .indicator_var
-                    for j in range(min(req_shutdown_periods, commitmentPeriod - 1))
-                ],
-            ).land(
-                b.commitmentPeriod[commitmentPeriod - 1]
-                .genShutdown[thermalGen]
-                .indicator_var
+                [gen_state(c, "genShutdown", thermalGen) for c in prev_periods],
             )
-            # | b.commitmentPeriod[commitmentPeriod-1].genOn.indicator_var)
-            .implies(
-                b.commitmentPeriod[commitmentPeriod]
-                .genShutdown[thermalGen]
-                .indicator_var
-            )
-            if commitmentPeriod != 1
-            else pyo.LogicalConstraint.Skip
+            .land(gen_state(prev_periods[0], "genShutdown", thermalGen))
+            .implies(gen_state(commitmentPeriod, "genShutdown", thermalGen))
         )
 
     @b.LogicalConstraint(b.commitmentPeriods, m.thermalGenerators)
     def consistent_commitment_off_after_shutdown(b, commitmentPeriod, thermalGen):
+        # Must match req_shutdown_periods in consistent_commitment_shutdown.
+        # If the two differ, a generator in shutdown is forced both to stay
+        # in shutdown and to turn off, so it can never shut down.
         req_shutdown_periods = ceil(
-            1 / float(m.md.data["elements"]["generator"][thermalGen]["ramp_down_rate"])
+            1
+            / ramp_rate_fraction(
+                b, m.rampDownRates[thermalGen], commitmentPeriod, thermalGen
+            )
         )
+        prev_periods = previous_periods(commitmentPeriod, req_shutdown_periods)
+        if not prev_periods:
+            return pyo.LogicalConstraint.Skip
         return (
             pyo.atleast(
                 req_shutdown_periods,
-                [
-                    b.commitmentPeriod[commitmentPeriod - j - 1]
-                    .genShutdown[thermalGen]
-                    .indicator_var
-                    for j in range(min(req_shutdown_periods, commitmentPeriod - 1))
-                ],
+                [gen_state(c, "genShutdown", thermalGen) for c in prev_periods],
             )
-            .land(
-                b.commitmentPeriod[commitmentPeriod - 1]
-                .genShutdown[thermalGen]
-                .indicator_var
-            )
-            .implies(
-                b.commitmentPeriod[commitmentPeriod].genOff[thermalGen].indicator_var
-            )
-            if commitmentPeriod != 1
-            else pyo.LogicalConstraint.Skip
+            .land(gen_state(prev_periods[0], "genShutdown", thermalGen))
+            .implies(gen_state(commitmentPeriod, "genOff", thermalGen))
         )
 
     @b.LogicalConstraint(b.commitmentPeriods, m.thermalGenerators)
@@ -188,28 +214,16 @@ def add_representative_period_logical_constraints(b, rep_per):
                 b, m.rampUpRates[thermalGen], commitmentPeriod, thermalGen
             )
         )
+        prev_periods = previous_periods(commitmentPeriod, req_startup_periods)
+        if not prev_periods:
+            return pyo.LogicalConstraint.Skip
         return (
             pyo.atmost(
                 req_startup_periods - 1,
-                [
-                    b.commitmentPeriod[commitmentPeriod - j - 1]
-                    .genStartup[thermalGen]
-                    .indicator_var
-                    for j in range(min(req_startup_periods, commitmentPeriod - 1))
-                ],
-            ).land(
-                b.commitmentPeriod[commitmentPeriod - 1]
-                .genStartup[thermalGen]
-                .indicator_var
+                [gen_state(c, "genStartup", thermalGen) for c in prev_periods],
             )
-            # | b.commitmentPeriod[commitmentPeriod-1].genOn.indicator_var)
-            .implies(
-                b.commitmentPeriod[commitmentPeriod]
-                .genStartup[thermalGen]
-                .indicator_var
-            )
-            if commitmentPeriod != 1
-            else pyo.LogicalConstraint.Skip
+            .land(gen_state(prev_periods[0], "genStartup", thermalGen))
+            .implies(gen_state(commitmentPeriod, "genStartup", thermalGen))
         )
 
     @b.LogicalConstraint(b.commitmentPeriods, m.thermalGenerators)
@@ -220,93 +234,91 @@ def add_representative_period_logical_constraints(b, rep_per):
                 b, m.rampUpRates[thermalGen], commitmentPeriod, thermalGen
             )
         )
+        prev_periods = previous_periods(commitmentPeriod, req_startup_periods)
+        if not prev_periods:
+            return pyo.LogicalConstraint.Skip
         return (
             pyo.atleast(
                 req_startup_periods,
-                [
-                    b.commitmentPeriod[commitmentPeriod - j - 1]
-                    .genStartup[thermalGen]
-                    .indicator_var
-                    for j in range(min(req_startup_periods, commitmentPeriod - 1))
-                ],
+                [gen_state(c, "genStartup", thermalGen) for c in prev_periods],
             )
-            .land(
-                b.commitmentPeriod[commitmentPeriod - 1]
-                .genStartup[thermalGen]
-                .indicator_var
+            .land(gen_state(prev_periods[0], "genStartup", thermalGen))
+            .implies(gen_state(commitmentPeriod, "genOn", thermalGen))
+        )
+
+    # The constraints above keep a generator in startup (shutdown) for the
+    # required number of periods and then move it to on (off). The two
+    # constraints below complete the allowed state transitions,
+    #
+    #   off      -> off or startup
+    #   startup  -> startup or on      (constraints above)
+    #   on       -> on or shutdown
+    #   shutdown -> shutdown or off    (constraints above)
+    #
+    # so a generator cannot go directly from off to on (avoiding startup
+    # costs) or from on to off (skipping shutdown).
+    @b.LogicalConstraint(
+        b.commitmentPeriods,
+        m.thermalGenerators,
+        doc="A generator that is off can only stay off or start up",
+    )
+    def consistent_commitment_off_to_startup(b, commitmentPeriod, thermalGen):
+        prev_periods = previous_periods(commitmentPeriod, 1)
+        if not prev_periods:
+            return pyo.LogicalConstraint.Skip
+        return gen_state(prev_periods[0], "genOff", thermalGen).implies(
+            pyo.lor(
+                gen_state(commitmentPeriod, "genOff", thermalGen),
+                gen_state(commitmentPeriod, "genStartup", thermalGen),
             )
-            .implies(
-                b.commitmentPeriod[commitmentPeriod].genOn[thermalGen].indicator_var
+        )
+
+    @b.LogicalConstraint(
+        b.commitmentPeriods,
+        m.thermalGenerators,
+        doc="A generator that is on can only stay on or shut down",
+    )
+    def consistent_commitment_on_to_shutdown(b, commitmentPeriod, thermalGen):
+        prev_periods = previous_periods(commitmentPeriod, 1)
+        if not prev_periods:
+            return pyo.LogicalConstraint.Skip
+        return gen_state(prev_periods[0], "genOn", thermalGen).implies(
+            pyo.lor(
+                gen_state(commitmentPeriod, "genOn", thermalGen),
+                gen_state(commitmentPeriod, "genShutdown", thermalGen),
             )
-            if commitmentPeriod != 1
-            else pyo.LogicalConstraint.Skip
         )
 
     @b.LogicalConstraint(b.commitmentPeriods, m.thermalGenerators)
     def consistent_commitment_uptime(b, commitmentPeriod, thermalGen):
+        min_up_time = int(m.md.data["elements"]["generator"][thermalGen]["min_up_time"])
+        prev_periods = previous_periods(commitmentPeriod, min_up_time)
+        if not prev_periods:
+            return pyo.LogicalConstraint.Skip
         return (
             pyo.atmost(
-                int(m.md.data["elements"]["generator"][thermalGen]["min_up_time"]) - 1,
-                [
-                    b.commitmentPeriod[commitmentPeriod - j - 1]
-                    .genOn[thermalGen]
-                    .indicator_var
-                    for j in range(
-                        min(
-                            int(
-                                m.md.data["elements"]["generator"][thermalGen][
-                                    "min_up_time"
-                                ]
-                            ),
-                            commitmentPeriod - 1,
-                        )
-                    )
-                ],
+                min_up_time - 1,
+                [gen_state(c, "genOn", thermalGen) for c in prev_periods],
             )
-            .land(
-                b.commitmentPeriod[commitmentPeriod - 1].genOn[thermalGen].indicator_var
-            )
-            .implies(
-                b.commitmentPeriod[commitmentPeriod].genOn[thermalGen].indicator_var
-            )
-            if commitmentPeriod
-            != 1  # int(m.md.data["elements"]["generator"][thermalGen]["min_up_time"])+1
-            else pyo.LogicalConstraint.Skip
+            .land(gen_state(prev_periods[0], "genOn", thermalGen))
+            .implies(gen_state(commitmentPeriod, "genOn", thermalGen))
         )
 
     @b.LogicalConstraint(b.commitmentPeriods, m.thermalGenerators)
     def consistent_commitment_downtime(b, commitmentPeriod, thermalGen):
+        min_down_time = int(
+            m.md.data["elements"]["generator"][thermalGen]["min_down_time"]
+        )
+        prev_periods = previous_periods(commitmentPeriod, min_down_time)
+        if not prev_periods:
+            return pyo.LogicalConstraint.Skip
         return (
-            (
-                pyo.atmost(
-                    int(m.md.data["elements"]["generator"][thermalGen]["min_down_time"])
-                    - 1,
-                    [
-                        b.commitmentPeriod[commitmentPeriod - j - 1]
-                        .genOff[thermalGen]
-                        .indicator_var
-                        for j in range(
-                            min(
-                                int(
-                                    m.md.data["elements"]["generator"][thermalGen][
-                                        "min_down_time"
-                                    ]
-                                ),
-                                commitmentPeriod - 1,
-                            )
-                        )
-                    ],
-                ).land(
-                    b.commitmentPeriod[commitmentPeriod - 1]
-                    .genOff[thermalGen]
-                    .indicator_var
-                )
-            ).implies(
-                b.commitmentPeriod[commitmentPeriod].genOff[thermalGen].indicator_var
+            pyo.atmost(
+                min_down_time - 1,
+                [gen_state(c, "genOff", thermalGen) for c in prev_periods],
             )
-            if commitmentPeriod
-            != 1  # >= int(m.md.data["elements"]["generator"][thermalGen]["min_down_time"])+1
-            else pyo.LogicalConstraint.Skip
+            .land(gen_state(prev_periods[0], "genOff", thermalGen))
+            .implies(gen_state(commitmentPeriod, "genOff", thermalGen))
         )
 
     # Add legacy equation. Check with team if we need to keep this
