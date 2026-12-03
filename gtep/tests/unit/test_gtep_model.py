@@ -344,7 +344,7 @@ class TestGTEP(unittest.TestCase):
         # from on to off (it must start up or shut down in between)
         m = modObject.model
 
-        # Ensure that no commitment period goes from on -> off or off -> on; these should 
+        # Ensure that no commitment period goes from on -> off or off -> on; these should
         # all pass through the shutdown or startup variables first
         def in_state(comm_block, state, gen):
             return value(getattr(comm_block, state)[gen].binary_indicator_var) > 0.5

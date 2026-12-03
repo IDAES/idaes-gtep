@@ -135,12 +135,12 @@ def add_representative_period_logical_constraints(b, rep_per):
         commitment period, and holds at most num_commitment_periods - 1
         periods so that no period is counted twice.
 
-        `num_periods` argument is the minimum up or down time 
+        `num_periods` argument is the minimum up or down time
         """
         idx = commitment_periods.index(commitmentPeriod)
         if cyclic:
             # cyclic loop sback around in reverse order
-            # so if commitmentPeriod = 2 then idx = 1; if 
+            # so if commitmentPeriod = 2 then idx = 1; if
             # num_commitment_periods = 8 and num_periods = 4,
             # then commitmentPeriod =2 returns the commitment periods
             # indexed by the set [1, 0, 7, 6]
