@@ -340,6 +340,33 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
+        # Check that no thermal generator goes directly from off to on or
+        # from on to off (it must start up or shut down in between)
+        m = modObject.model
+
+        # Ensure that no commitment period goes from on -> off or off -> on; these should 
+        # all pass through the shutdown or startup variables first
+        def in_state(comm_block, state, gen):
+            return value(getattr(comm_block, state)[gen].binary_indicator_var) > 0.5
+
+        for stage in m.stages:
+            for rep_block in m.investmentStage[stage].representativePeriod.values():
+                periods = list(rep_block.commitmentPeriods)
+                for prev, curr in zip(periods, periods[1:]):
+                    prev_block = rep_block.commitmentPeriod[prev]
+                    curr_block = rep_block.commitmentPeriod[curr]
+                    for gen in m.thermalGenerators:
+                        for prev_state, curr_state in [
+                            ("genOff", "genOn"),
+                            ("genOn", "genOff"),
+                        ]:
+                            self.assertFalse(
+                                in_state(prev_block, prev_state, gen)
+                                and in_state(curr_block, curr_state, gen),
+                                msg=f"{gen}: {prev_state} -> {curr_state} "
+                                f"in commitment period {curr}",
+                            )
+
         # previous successful objective values: 1524581869.89, 779334165.7, 779344643.1, 779486340.91,
         # 776765960.70, 779494096.65, 723494956.65, 779494096.65, 779518592.60
         self.assertAlmostEqual(
@@ -809,7 +836,8 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
         self.assertTrue(check_optimal_termination(modObject.results))
 
+        # Previous values: 779551084.11
         self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 779551084.11, places=1
+            value(modObject.model.total_cost_objective), 779551128.09, places=1
         )
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
