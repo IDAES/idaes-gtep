@@ -44,7 +44,10 @@ def get_solution_object():
             "num_commit": 6,
             "num_dispatch": 4,
             "duration_representative_period": 6,
-        }
+        },
+        prescient_data_args={
+            "apply_weights_to_full_year": False,
+        },
     )
     TransformationFactory("gdp.bound_pretransformation").apply_to(mod_object.model)
     TransformationFactory("gdp.bigm").apply_to(mod_object.model)
