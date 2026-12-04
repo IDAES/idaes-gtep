@@ -30,6 +30,7 @@ num_reps = 2
 num_commit = 6
 num_dispatch = 4
 duration_representative_period = 6
+apply_weights_to_full_year = false
 
 # Optional representative-period settings. If omitted, load_prescient
 # uses the default representative-period selection.

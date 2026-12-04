@@ -26,6 +26,13 @@ import random
 from prescient.simulator.config import PrescientConfig
 from prescient.data.providers import gmlc_data_provider
 
+from gtep.utils import (
+    generate_period_structure_dict,
+    load_period_structure_from_json,
+    warn_if_commitment_periods_not_hourly,
+    warn_if_dispatch_periods_not_hourly,
+)
+
 logger = logging.getLogger("gtep.gtep_data")
 
 
@@ -54,7 +61,8 @@ class ExpansionPlanningData:
                 period structure as a JSON file in the data directory. Default is False.
         :param: period_structure_json_file: (optional) Path to a JSON file in the data
                 directory specifying the period structure. Overrides scalar/list arguments
-                if provided. Default is None.
+                if provided, including num_reps and duration_representative_period, so
+                representative periods can have different durations. Default is None.
 
         """
         self.stages = stages
@@ -72,6 +80,8 @@ class ExpansionPlanningData:
         representative_weights: dict | None = None,
         options_dict: dict | None = None,
         start_date=None,
+        apply_weights_to_full_year: bool = True,
+        hours_per_year: float = 8760,
     ):
         """
         Loads data structured via Prescient data loader.
@@ -86,9 +96,9 @@ class ExpansionPlanningData:
                                             the given run(s).
         :param representative_weights:  Weight for each representative date, in the format
                                             `{date: weight}`. Every representative date must
-                                            be an element
-                                            of `representative_weights.keys()`. Furthermore, the
-                                            weights must sum to 365. Defaults to `None`,
+                                            be an element of `representative_weights.keys()`.
+                                            How the weights are interpreted depends on
+                                            `apply_weights_to_full_year`. Defaults to `None`,
                                             in which case all representative dates are
                                             given equal weight.
         :param options_dict:            Arguments to be passed to the Prescient data
@@ -99,12 +109,93 @@ class ExpansionPlanningData:
                                             provided, this is read from
                                             simulation_objects.csv using the Date_From
                                             row and DAY_AHEAD column, if available.
+        :param apply_weights_to_full_year: If True (default), `representative_weights` are
+                                            treated as relative values only. GTEP scales
+                                            them so the representative periods cover one
+                                            full year (`hours_per_year` hours), i.e., so
+                                            that the sum over periods of
+                                            weight * (duration of that period)
+                                            = hours_per_year. The weights keep their
+                                            ratio, so they set how often each period
+                                            occurs relative to the others; a longer
+                                            period covers more hours for the same
+                                            weight. For example, two 24-hour periods with
+                                            weights 1 and 1 each get a weight of 182.5;
+                                            with weights 2 and 1 they get 243.33 and
+                                            121.67. A 24-hour and a 48-hour period
+                                            (durations from a period-structure JSON file)
+                                            with weights 1 and 1 each get a weight of
+                                            121.67, so the 48-hour period covers 2/3 of
+                                            the year's hours. If False, `representative_weights`
+                                            are used directly as the number of times each
+                                            period occurs per year and are not checked.
+                                            If no weights are passed, each period gets a
+                                            weight of 1 before any scaling.
+        :param hours_per_year:          Number of hours in the full year that the
+                                            weights are scaled to when
+                                            `apply_weights_to_full_year` is True.
+                                            Defaults to 8760. Not used when
+                                            `apply_weights_to_full_year` is False.
 
         :type data_path:                Path | str
         :type representative_dates:     list | None, optional
-        :type representative_weights:   list | None, optional
+        :type representative_weights:   dict | None, optional
         :type options_dict:             dict, optional
+        :type apply_weights_to_full_year: bool, optional
+        :type hours_per_year:           float, optional
         """
+        # Build the period structure that the model will use: from the
+        # period-structure JSON file if one is given (which allows
+        # representative periods of different durations), otherwise
+        # from the scalar arguments. The duration of each
+        # representative period sets its data slice and its weight.
+        if self.period_structure_json_file:
+            period_dict = load_period_structure_from_json(
+                self.period_structure_json_file
+            )
+            if period_dict["number_representative"] != self.num_reps:
+                logger.info(
+                    "Using number_representative="
+                    f"{period_dict['number_representative']} from "
+                    f"{self.period_structure_json_file} in place of "
+                    f"num_reps={self.num_reps}."
+                )
+                self.num_reps = period_dict["number_representative"]
+        else:
+            period_dict = generate_period_structure_dict(
+                self.num_reps,
+                self.num_commit,
+                self.num_dispatch,
+                self.duration_representative_period,
+            )
+
+        missing_reps = [
+            rep
+            for rep in range(1, self.num_reps + 1)
+            if rep not in period_dict["duration_representative_period"]
+        ]
+        if missing_reps:
+            raise ValueError(
+                "The period structure has no duration_representative_period entry "
+                f"for representative period(s) {missing_reps}."
+            )
+
+        # Warn if commitment or dispatch periods are not one hour
+        # long: time-series data are currently read as one hourly
+        # value per commitment period. (ExpansionPlanningModel checks
+        # that commitment and dispatch durations add up.)
+        # [TODO: Remove this restriction once time-series data are
+        # mapped to commitment/dispatch periods by time offset.]
+        warn_if_commitment_periods_not_hourly(period_dict)
+        warn_if_dispatch_periods_not_hourly(period_dict)
+
+        # Duration (in hours) of each representative period, indexed
+        # by representative period number (1, 2, ...).
+        rep_durations = {
+            rep: period_dict["duration_representative_period"][rep]
+            for rep in range(1, self.num_reps + 1)
+        }
+
         self.data_type = "prescient"
 
         # Create prescient config object with defaults
@@ -154,15 +245,43 @@ class ExpansionPlanningData:
         metadata_path = os.path.join(data_path, "simulation_objects.csv")
         metadata_df = pd.read_csv(metadata_path, index_col=0)
 
-        # Save to variable for easy calling
-        sced_freq_min = prescient_options.sced_frequency_minutes
+        # GTEP currently assumes hourly input data. Warn if either
+        # time series in simulation_objects.csv has a different
+        # resolution (in seconds).
+        for sim_type in ("DAY_AHEAD", "REAL_TIME"):
+            resolution_sec = int(metadata_df.loc["Period_Resolution"][sim_type])
+            if resolution_sec != 3600:
+                logger.warning(
+                    f"Period_Resolution for {sim_type} in simulation_objects.csv "
+                    f"is {resolution_sec} seconds, but GTEP currently assumes "
+                    "hourly (3600 second) data. Time-series values may not "
+                    "line up with commitment periods as expected."
+                )
 
-        # This step is grabbing DAY_AHEAD information for now (in the
-        # future we may want to update to grab the "REAL_TIME" data if
-        # the data has reliable data since the actuals model is
-        # looking for real time data info)
-        period_per_step = int(metadata_df.loc["Periods_per_Step"]["DAY_AHEAD"])
-        total_num_steps = prescient_options.num_days * period_per_step
+        # Save to variable for easy calling. Note that Prescient
+        # loads the REAL_TIME (actuals) series at this frequency.
+        sced_freq_min = prescient_options.sced_frequency_minutes
+        if sced_freq_min != 60:
+            logger.warning(
+                f"sced_frequency_minutes is {sced_freq_min}, but GTEP currently "
+                "assumes hourly (60 minute) data steps."
+            )
+
+        # Number of data steps to load and the number of steps in
+        # each representative period. These come from num_days and
+        # the representative period durations, not from
+        # simulation_objects.csv. Commitment period c reads data step
+        # c - 1, so each slice holds at least one step per commitment
+        # period; this only matters when commitment periods are not
+        # one hour long (see the warning above).
+        total_num_steps = int(prescient_options.num_days * 24 * 60 / sced_freq_min)
+        steps_per_rep = {
+            rep: max(
+                int(duration * 60 / sced_freq_min),
+                period_dict["number_commitment"][rep],
+            )
+            for rep, duration in rep_durations.items()
+        }
 
         # Populate an egret model data with the basic stuff
         self.md = data_provider.get_initial_actuals_model(
@@ -192,62 +311,78 @@ class ExpansionPlanningData:
         for branch in self.md.data["elements"]["branch"]:
             if "-c" in branch:  # key/Branch UID
                 self.md.data["elements"]["branch"][branch]["in_service"] = False
+                self.md.data["elements"]["branch"][branch]["candidate"] = True
+            else:
+                self.md.data["elements"]["branch"][branch]["candidate"] = False
 
         for stor in self.md.data["elements"]["storage"]:
             if "-c" in stor:  # key/Branch UID
                 self.md.data["elements"]["storage"][stor]["in_service"] = False
 
-        # Get the timestamps in the loaded day-ahead data. Default
-        # representative_dates are selected from this list to ensure
-        # they correspond to valid input data timestamps. if
-        # representative_dates are provided by the user, those values
-        # are used instead.
+        self.load_branch_csv(data_path)
+
+        # Get the timestamps in the loaded data. Representative
+        # periods must start at one of these timestamps.
         time_keys = self.md.data["system"]["time_keys"]
+        time_key_index = {key: idx for idx, key in enumerate(time_keys)}
+
+        def period_fits_in_data(date, num_steps):
+            """Return True if a representative period of num_steps
+            data steps starting at date lies fully inside the loaded
+            data."""
+            return time_key_index[date] + num_steps <= len(time_keys)
 
         if representative_dates is None:
-            available_day_starts = time_keys[::period_per_step]
-
-            if len(available_day_starts) < self.num_reps:
-                raise ValueError(
-                    "Not enough available day-start timestamps to select default representative dates. Please provide a custom list of representative_dates in the driver or reduce num_reps."
-                )
-
-            # Pick 4 default representative dates from the loaded
-            # data: winter, spring, summer, and fall. If self.num_reps
-            # < 4, use only the first self.num_reps default dates. If
-            # more than 4 representative periods are requested, keep
-            # these 4 defaults and randomly select the remaining dates
-            # from the available day-start timestamps.
+            # Pick 4 default representative dates in the year of the
+            # loaded data: winter, spring, summer, and fall. If
+            # self.num_reps < 4, use only the first self.num_reps
+            # default dates. If more than 4 representative periods are
+            # requested, keep these 4 defaults and randomly select the
+            # remaining dates from the midnight timestamps in the data.
+            data_year = pd.to_datetime(time_keys[0]).year
             default_representative_dates = [
-                available_day_starts[27],  # 2020-01-28
-                available_day_starts[113],  # 2020-04-23
-                available_day_starts[186],  # 2020-07-05
-                available_day_starts[287],  # 2020-10-14
+                f"{data_year}-01-28 00:00",
+                f"{data_year}-04-23 00:00",
+                f"{data_year}-07-05 00:00",
+                f"{data_year}-10-14 00:00",
             ]
 
-            if self.num_reps <= 4:
-                representative_dates = default_representative_dates[: self.num_reps + 1]
+            missing_defaults = [
+                date
+                for date in default_representative_dates
+                if date not in time_key_index
+            ]
+            if missing_defaults:
+                raise ValueError(
+                    "The following default representative dates are not in the "
+                    f"loaded input data: {missing_defaults}. Please provide a "
+                    "custom list of representative_dates."
+                )
+
+            if self.num_reps <= len(default_representative_dates):
+                representative_dates = default_representative_dates[: self.num_reps]
             else:
-                if len(available_day_starts) < self.num_reps:
+                remaining_dates = [
+                    date
+                    for date in time_keys
+                    if date.endswith(" 00:00")
+                    and date not in default_representative_dates
+                    and period_fits_in_data(date, max(steps_per_rep.values()))
+                ]
+                num_additional = self.num_reps - len(default_representative_dates)
+                if len(remaining_dates) < num_additional:
                     raise ValueError(
-                        "Not enough available day-start timestamps to select default representative dates. "
-                        "Please provide a custom list of representative_dates in the driver or reduce num_reps."
+                        "Not enough available day-start timestamps to select default "
+                        "representative dates. Please provide a custom list of "
+                        "representative_dates in the driver or reduce num_reps."
                     )
 
                 random_seed = 42
                 rng = random.Random(random_seed)
-                remaining_dates = [
-                    date
-                    for date in available_day_starts
-                    if date not in default_representative_dates
-                ]
-                additional_dates = rng.sample(
-                    remaining_dates,
-                    self.num_reps - len(default_representative_dates),
-                )
+                additional_dates = rng.sample(remaining_dates, num_additional)
                 representative_dates = sorted(
                     default_representative_dates + additional_dates,
-                    key=lambda date: time_keys.index(date),
+                    key=lambda date: time_key_index[date],
                 )
         else:
             # Validate that the user-provided representative_dates
@@ -260,18 +395,54 @@ class ExpansionPlanningData:
                 )
 
             # Validate that all user-provided representative dates
-            # exist in the loaded day-ahead timestamps.
+            # exist in the loaded timestamps.
             missing_dates = [
-                date for date in representative_dates if date not in time_keys
+                date for date in representative_dates if date not in time_key_index
             ]
 
             if missing_dates:
                 raise ValueError(
                     "The following representative_dates are not valid timestamps in the "
-                    f"loaded day-ahead input data: {missing_dates}"
+                    f"loaded input data: {missing_dates}"
                 )
 
+            # Weights are keyed by date, so each representative
+            # period needs its own start date.
+            duplicate_dates = sorted(
+                {
+                    date
+                    for date in representative_dates
+                    if representative_dates.count(date) > 1
+                }
+            )
+            if duplicate_dates:
+                raise ValueError(
+                    "Each representative period must have a different start date, "
+                    f"but these dates appear more than once: {duplicate_dates}"
+                )
+
+        # Validate that every representative period fits inside the
+        # loaded data. Representative period r (counting from 1)
+        # starts at representative_dates[r - 1].
+        periods_past_end = [
+            f"{date} ({rep_durations[rep]} h)"
+            for rep, date in enumerate(representative_dates, start=1)
+            if not period_fits_in_data(date, steps_per_rep[rep])
+        ]
+        if periods_past_end:
+            raise ValueError(
+                "The following representative periods run past the end of the "
+                f"loaded input data ({time_keys[-1]}): {periods_past_end}"
+            )
+
         self.representative_dates = representative_dates
+
+        # Duration (in hours) of each representative period, keyed by
+        # representative date like representative_weights_dict.
+        self.representative_durations_dict = {
+            date: rep_durations[rep]
+            for rep, date in enumerate(representative_dates, start=1)
+        }
 
         if representative_weights:
 
@@ -297,13 +468,6 @@ class ExpansionPlanningData:
                     )
                 )
 
-            total_weight = sum(representative_weights.values())
-            if total_weight != 365:  # leap year...?
-                raise ValueError(
-                    "The values of representative_weights must sum to 365,"
-                    + f" but got {total_weight}"
-                )
-
             logger.info(
                 (
                     "representative_dates and representative_weights are aligned. "
@@ -311,26 +475,52 @@ class ExpansionPlanningData:
                 )
             )
 
-            # Store as a dictionary
-            self.representative_weights_dict = representative_weights
+            input_weights = {
+                date: representative_weights[date] for date in representative_dates
+            }
 
         else:
+            # Default to equal weights for each representative period.
+            input_weights = {date: 1 for date in representative_dates}
 
-            # Set weight for each representative day to default value
-            # of 1. The other option is to set the weight for each day
-            # to the total weight divided by the number of
-            # representative dates.
-            set_default_weight = True
-            if set_default_weight:
-                weight_per_date = 1
-            else:
-                total_weight = prescient_options.num_days * self.stages
-                weight_per_date = int(total_weight / len(representative_dates))
+        if apply_weights_to_full_year:
+            # Treat the input weights as relative values and scale
+            # them so that the representative periods cover one full
+            # year: sum over periods of weight * (duration of that
+            # period) = hours_per_year. The scaled weights keep the
+            # ratio of the input weights; a longer period covers more
+            # hours for the same weight.
+            if hours_per_year <= 0:
+                raise ValueError(
+                    f"hours_per_year must be positive, but got {hours_per_year}"
+                )
 
-            # Store weights as a dictionary by representative date
-            self.representative_weights_dict = {
-                date: weight_per_date for date in self.representative_dates
+            nonpositive = {
+                date: weight for date, weight in input_weights.items() if weight <= 0
             }
+            if nonpositive:
+                raise ValueError(
+                    "representative_weights must be positive when "
+                    f"apply_weights_to_full_year=True, but got {nonpositive}"
+                )
+
+            hours_represented = sum(
+                input_weights[date] * self.representative_durations_dict[date]
+                for date in representative_dates
+            )
+            scaling_factor = hours_per_year / hours_represented
+            self.representative_weights_dict = {
+                date: weight * scaling_factor for date, weight in input_weights.items()
+            }
+
+            logger.info(
+                "Scaled representative weights to cover a full year "
+                f"({hours_per_year} hours): {self.representative_weights_dict}"
+            )
+        else:
+            # Use the input weights directly as the number of times
+            # each representative period occurs per year.
+            self.representative_weights_dict = input_weights
 
         # Read average heat rates from the "HR_avg_0" column in
         # gen.csv and assign them to each generator in self.md. This
@@ -407,9 +597,9 @@ class ExpansionPlanningData:
         # ensures all representative ModelData objects will have the
         # new elements.
         time_keys = self.md.data["system"]["time_keys"]
-        for date in self.representative_dates:
+        for rep, date in enumerate(self.representative_dates, start=1):
             key_idx = time_keys.index(date)
-            time_key_set = time_keys[key_idx : key_idx + period_per_step]
+            time_key_set = time_keys[key_idx : key_idx + steps_per_rep[rep]]
             data_list.append(self.md.clone_at_time_keys(time_key_set))
 
         self.representative_data = data_list
@@ -690,6 +880,38 @@ class ExpansionPlanningData:
                 f"Warning: The file '{storage_path}' does not exist. Skipping loading storage data."
             )
             self.md.data["elements"]["storage"] = {}
+
+    def load_branch_csv(self, data_path):
+        """This method imports branch data.
+
+        :param data_path: filepath for branch data csv file
+        """
+        data_path = Path(data_path)
+
+        branch_path = data_path / "branch.csv"
+        branch_df = pd.read_csv(branch_path)
+
+        branch_data = {}
+        if "Static Line" not in branch_df.columns:
+            branch_df["Static Line"] = 0
+
+        for _, row in branch_df.iterrows():
+            name = row["UID"]
+
+            value = row["Static Line"]
+
+            if pd.isna(value) or (isinstance(value, str) and not value.strip()):
+                static_line = False
+            elif value in (0, 1):  # Accepts numeric 0/1
+                static_line = bool(value)
+            else:
+                raise ValueError(f"Invalid Static Line value for {name}: {value!r}")
+
+            static_status = (
+                static_line and self.md.data["elements"]["branch"][name]["in_service"]
+            )
+
+            self.md.data["elements"]["branch"][name]["static"] = static_status
 
     def texas_case_study_updates(self, data_path):
         """Imports generator data for texas case study.

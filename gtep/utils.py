@@ -13,6 +13,7 @@
 
 import logging
 import json
+import math
 from pathlib import Path
 
 import pyomo.environ as pyo
@@ -151,6 +152,99 @@ def load_period_structure_from_json(period_structure_json_file):
     period_dict = convert_keys_to_int(period_dict)
 
     return period_dict
+
+
+def warn_if_commitment_periods_not_hourly(period_dict):
+    """This method logs a warning if any commitment period is not one
+    hour long. GTEP currently reads time-series data (loads and
+    renewable and hydro limits) as one hourly value per commitment
+    period, so commitment periods of any other length read the wrong
+    hours of data. The model still builds, but its results may be
+    incorrect.
+
+    [TODO: Remove this restriction once time-series data are mapped
+    to commitment/dispatch periods by time offset.]
+
+    :param period_dict: Period-structure dictionary.
+    :return: List of (representative period, commitment period,
+             duration in hours) for every commitment period that is
+             not one hour long.
+    """
+
+    not_hourly = [
+        (rep, com, duration)
+        for rep, commitments in period_dict["duration_commitment"].items()
+        for com, duration in commitments.items()
+        if not math.isclose(duration, 1)
+    ]
+
+    if not_hourly:
+        lines = []
+        for rep in sorted({rep for rep, _, _ in not_hourly}):
+            rep_items = [item for item in not_hourly if item[0] == rep]
+            _, com, duration = rep_items[0]
+            lines.append(
+                f"  - Representative period {rep}: {len(rep_items)} of "
+                f"{len(period_dict['duration_commitment'][rep])} commitment "
+                f"periods are not 1 hour long (e.g., commitment period {com} "
+                f"is {duration} hr)"
+            )
+        logger.warning(
+            "GTEP currently requires one-hour commitment periods. Time-series "
+            "data are read as one hourly value per commitment period, so "
+            "commitment periods of any other length read the wrong hours of "
+            "data and model results may be incorrect. Set the number of "
+            "commitment periods equal to the representative period duration "
+            "in hours.\n" + "\n".join(lines)
+        )
+
+    return not_hourly
+
+
+def warn_if_dispatch_periods_not_hourly(period_dict):
+    """This method logs a warning if any dispatch period is not one
+    hour long, i.e., if a one-hour commitment period has more than one
+    dispatch period. GTEP currently defines time-series data per
+    commitment period, so shorter dispatch periods all use the same
+    values and add no sub-hourly detail. The model still builds, but
+    its results may be misleading.
+
+    [TODO: Remove this restriction once time-series data are mapped
+    to dispatch periods by time offset.]
+
+    :param period_dict: Period-structure dictionary.
+    :return: List of (representative period, commitment period,
+             dispatch period, duration in minutes) for every dispatch
+             period that is not one hour long.
+    """
+
+    not_hourly = [
+        (rep, com, disp, duration)
+        for rep, commitments in period_dict["duration_dispatch"].items()
+        for com, dispatches in commitments.items()
+        for disp, duration in dispatches.items()
+        if not math.isclose(duration, 60)
+    ]
+
+    if not_hourly:
+        lines = []
+        for rep in sorted({rep for rep, _, _, _ in not_hourly}):
+            rep_items = [item for item in not_hourly if item[0] == rep]
+            _, com, disp, duration = rep_items[0]
+            lines.append(
+                f"  - Representative period {rep}: {len(rep_items)} dispatch "
+                f"periods are not 1 hour long (e.g., commitment period {com}, "
+                f"dispatch period {disp} is {duration} min)"
+            )
+        logger.warning(
+            "GTEP currently requires one-hour dispatch periods (one dispatch "
+            "period per one-hour commitment period, num_dispatch=1). "
+            "Time-series data are defined per commitment period, so shorter "
+            "dispatch periods all use the same values and add no sub-hourly "
+            "detail; model results may be misleading.\n" + "\n".join(lines)
+        )
+
+    return not_hourly
 
 
 def check_period_structure_consistency(period_dict):
