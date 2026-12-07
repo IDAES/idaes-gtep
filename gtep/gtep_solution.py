@@ -413,9 +413,6 @@ class ExpansionPlanningSolution:
         costs = {}
         for exp in m.component_objects(pyo.Expression, descend_into=True):
             if "Cost" in exp.name or "cost" in exp.name:
-                if type(exp) is ScalarExpression:
-                    costs[exp.name] = pyo.value(exp)
-            if type(exp) is IndexedExpression:
                 for e in exp:
                     costs[exp[e].name] = pyo.value(exp[e])
 
