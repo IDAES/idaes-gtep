@@ -117,8 +117,6 @@ value_threshold = 1e-3
 # Save model results to JSON files.
 save_json = true
 
-# Minimum variable value saved to JSON files.
-value_threshold = 1e-3
 
 [plots]
 # Create generation-mix plots after solving.
