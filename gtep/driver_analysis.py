@@ -38,10 +38,7 @@ from pathlib import Path
 
 import pyomo.environ as pyo
 
-from gtep.gtep_model import ExpansionPlanningModel
-from gtep.gtep_data import ExpansionPlanningData
 from gtep.gtep_solution import ExpansionPlanningSolution
-from gtep.gtep_data_processing import DataProcessing
 
 logger = logging.getLogger("gtep.driver_analysis")
 logger.setLevel(logging.INFO)
