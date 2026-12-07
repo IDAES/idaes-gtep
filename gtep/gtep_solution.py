@@ -415,9 +415,9 @@ class ExpansionPlanningSolution:
             if "Cost" in exp.name or "cost" in exp.name:
                 if type(exp) is ScalarExpression:
                     costs[exp.name] = pyo.value(exp)
-            if type(exp) is IndexedExpression:
-                for e in exp:
-                    costs[exp[e].name] = pyo.value(exp[e])
+                if type(exp) is IndexedExpression:
+                    for e in exp:
+                        costs[exp[e].name] = pyo.value(exp[e])
 
         # Loads are currently read through Prescient, which maps them
         # to buses and stores them as indexed parameters. If a future
