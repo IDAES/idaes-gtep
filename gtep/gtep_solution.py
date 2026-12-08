@@ -1957,7 +1957,7 @@ class ExpansionPlanningSolution:
                 day_results["generation_mw"].setdefault(gk, 0.0)
                 day_results["generation_mw"][gk] += value
 
-        if :
+        if save_csv:
             results_path = os.path.join(
                 results_path, f"day_results_{target_day}_{target_hour}.csv"
             )
