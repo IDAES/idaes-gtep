@@ -87,8 +87,7 @@ def count_generators_by_type(data_dir: str, output_dir: str = None) -> dict:
         "total_candidate_generators": total_candidate,
     }
 
-    # Add count for per-type of generator cosnidering existent and
-    # candidates.
+    # Add count for each type of existing and candidate generator
     for unit_type, count in sorted(existing_counts.items()):
         safe_name = unit_type.lower().replace(" ", "_")
         metrics[f"generator_count_{safe_name}"] = count
