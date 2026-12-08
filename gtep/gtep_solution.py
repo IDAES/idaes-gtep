@@ -1879,7 +1879,7 @@ class ExpansionPlanningSolution:
         -------
         dict
             A dictionary containing the requested values with the structure::
-               
+
                 {
                 "day": <target_day>,
                 "hour": <hour or "all">,
