@@ -11,6 +11,7 @@
 # for full copyright and license information.
 #################################################################################
 
+import json
 import tempfile
 import pandas as pd
 from pathlib import Path
@@ -18,6 +19,10 @@ from pathlib import Path
 import pyomo.common.unittest as unittest
 
 from gtep.gtep_data import ExpansionPlanningData
+from gtep.utils import (
+    warn_if_commitment_periods_not_hourly,
+    warn_if_dispatch_periods_not_hourly,
+)
 
 curr_dir = Path(__file__).resolve().parent
 input_data_source = (curr_dir / ".." / ".." / "data" / "5bus").resolve()
@@ -212,6 +217,287 @@ class TestExpansionPlanningData(unittest.TestCase):
                     self.assertEqual(
                         len(p_max["values"]), testObject.duration_representative_period
                     )
+
+    def test_weights_scaled_to_full_year_proportional(self):
+        # Relative weights of 2 and 1 should keep their ratio while
+        # covering 8760 hours in total.
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=24,
+            num_dispatch=1,
+            duration_representative_period=24,
+        )
+        testObject.load_prescient(
+            data_path=input_data_source,
+            representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+            representative_weights={"2020-01-28 00:00": 2, "2020-07-05 00:00": 1},
+        )
+
+        weights = testObject.representative_weights_dict
+        self.assertAlmostEqual(weights["2020-01-28 00:00"], 243.333333, places=5)
+        self.assertAlmostEqual(weights["2020-07-05 00:00"], 121.666667, places=5)
+        self.assertAlmostEqual(sum(weights.values()) * 24, 8760)
+
+    def test_weights_scaled_to_full_year_weekly_periods(self):
+        # Equal relative weights on two 168-hour periods should each
+        # cover half of the 8760 hours in a year.
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=168,
+            num_dispatch=1,
+            duration_representative_period=168,
+        )
+        testObject.load_prescient(
+            data_path=input_data_source,
+            representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+            representative_weights={"2020-01-28 00:00": 1, "2020-07-05 00:00": 1},
+        )
+
+        self.assertAlmostEqual(
+            testObject.representative_weights_dict["2020-01-28 00:00"],
+            26.071428571,
+            places=6,
+        )
+        self.assertAlmostEqual(
+            testObject.representative_weights_dict["2020-07-05 00:00"],
+            26.071428571,
+            places=6,
+        )
+
+        # Each representative data object should hold one week of
+        # hourly time keys.
+        for rep_md in testObject.representative_data:
+            self.assertEqual(len(rep_md.data["system"]["time_keys"]), 168)
+
+    def test_default_weights_scaled_to_full_year(self):
+        # With no weights passed, the four default 24-hour periods
+        # should share the year equally.
+        testObject = ExpansionPlanningData(
+            num_reps=4,
+            num_commit=24,
+            num_dispatch=1,
+            duration_representative_period=24,
+        )
+        testObject.load_prescient(data_path=input_data_source)
+
+        for weight in testObject.representative_weights_dict.values():
+            self.assertAlmostEqual(weight, 91.25)
+
+    def test_weights_scaled_to_custom_hours_per_year(self):
+        # Equal relative weights on two 24-hour periods in a leap
+        # year (8784 hours) should each be scaled to 183 days.
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=24,
+            num_dispatch=1,
+            duration_representative_period=24,
+        )
+        testObject.load_prescient(
+            data_path=input_data_source,
+            representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+            representative_weights={"2020-01-28 00:00": 1, "2020-07-05 00:00": 1},
+            hours_per_year=8784,
+        )
+
+        self.assertAlmostEqual(
+            testObject.representative_weights_dict["2020-01-28 00:00"], 183
+        )
+        self.assertAlmostEqual(
+            testObject.representative_weights_dict["2020-07-05 00:00"], 183
+        )
+
+    def test_weights_used_directly(self):
+        # With apply_weights_to_full_year=False, the user weights are
+        # used as given.
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=24,
+            num_dispatch=1,
+            duration_representative_period=24,
+        )
+        testObject.load_prescient(
+            data_path=input_data_source,
+            representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+            representative_weights={"2020-01-28 00:00": 3, "2020-07-05 00:00": 7},
+            apply_weights_to_full_year=False,
+        )
+        self.assertEqual(
+            testObject.representative_weights_dict,
+            {"2020-01-28 00:00": 3, "2020-07-05 00:00": 7},
+        )
+
+        # With no weights passed, each period gets a weight of 1.
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=24,
+            num_dispatch=1,
+            duration_representative_period=24,
+        )
+        testObject.load_prescient(
+            data_path=input_data_source,
+            representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+            apply_weights_to_full_year=False,
+        )
+        self.assertEqual(
+            testObject.representative_weights_dict,
+            {"2020-01-28 00:00": 1, "2020-07-05 00:00": 1},
+        )
+
+    def test_nonpositive_weights_raise_when_scaling(self):
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=24,
+            num_dispatch=1,
+            duration_representative_period=24,
+        )
+        with self.assertRaises(ValueError):
+            testObject.load_prescient(
+                data_path=input_data_source,
+                representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+                representative_weights={
+                    "2020-01-28 00:00": 1,
+                    "2020-07-05 00:00": 0,
+                },
+            )
+
+    def test_num_commit_not_equal_duration_warns(self):
+        # Commitment periods that are not one hour long should log a
+        # warning, but the data should still load.
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=6,
+            num_dispatch=1,
+            duration_representative_period=2,
+        )
+        with self.assertLogs("gtep.utils", level="WARNING") as cm:
+            testObject.load_prescient(
+                data_path=input_data_source,
+                representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+            )
+        self.assertTrue(any("one-hour commitment periods" in msg for msg in cm.output))
+        self.assertEqual(len(testObject.representative_data), 2)
+
+    def test_warn_if_commitment_periods_not_hourly(self):
+        # A period structure with 12-hour commitment periods in
+        # representative period 2 should log a warning that names
+        # only that period.
+        period_dict = {
+            "duration_commitment": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {1: 12, 2: 12},
+            },
+        }
+        with self.assertLogs("gtep.utils", level="WARNING") as cm:
+            not_hourly = warn_if_commitment_periods_not_hourly(period_dict)
+        self.assertEqual(not_hourly, [(2, 1, 12), (2, 2, 12)])
+        self.assertIn("Representative period 2: 2 of 2", cm.output[0])
+        self.assertNotIn("Representative period 1", cm.output[0])
+
+        # A period structure with one-hour commitment periods should
+        # not log a warning.
+        period_dict = {
+            "duration_commitment": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 169)},
+            },
+        }
+        with self.assertNoLogs("gtep.utils", level="WARNING"):
+            not_hourly = warn_if_commitment_periods_not_hourly(period_dict)
+        self.assertEqual(not_hourly, [])
+
+    def test_representative_period_past_end_of_data_raises(self):
+        # A one-week period starting December 28 runs past the end of
+        # the loaded data.
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=168,
+            num_dispatch=1,
+            duration_representative_period=168,
+        )
+        with self.assertRaises(ValueError) as cm:
+            testObject.load_prescient(
+                data_path=input_data_source,
+                representative_dates=["2020-01-28 00:00", "2020-12-28 00:00"],
+            )
+        self.assertIn("run past the end", str(cm.exception))
+
+    def test_period_resolution_warning(self):
+        # The 5bus REAL_TIME data has a 300 second resolution, so a
+        # warning should be logged.
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=24,
+            num_dispatch=1,
+            duration_representative_period=24,
+        )
+        with self.assertLogs("gtep.gtep_data", level="WARNING") as cm:
+            testObject.load_prescient(
+                data_path=input_data_source,
+                representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+            )
+        self.assertTrue(
+            any("Period_Resolution for REAL_TIME" in msg for msg in cm.output)
+        )
+        self.assertFalse(
+            any("Period_Resolution for DAY_AHEAD" in msg for msg in cm.output)
+        )
+
+    def test_variable_length_weights_proportional(self):
+        # A 24-hour period with weight 2 and a 48-hour period with
+        # weight 1 should keep the 2:1 ratio of occurrences:
+        # 8760 / (2 * 24 + 1 * 48) = 91.25 per unit of weight.
+        period_dict = {
+            "number_representative": 2,
+            "number_commitment": {1: 24, 2: 48},
+            "number_dispatch": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 49)},
+            },
+            "duration_representative_period": {1: 24, 2: 48},
+            "duration_commitment": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 49)},
+            },
+            "duration_dispatch": {
+                1: {com: {1: 60} for com in range(1, 25)},
+                2: {com: {1: 60} for com in range(1, 49)},
+            },
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdirname:
+            json_path = Path(tmpdirname) / "period_structure.json"
+            with open(json_path, "w") as f:
+                json.dump(period_dict, f)
+
+            testObject = ExpansionPlanningData(
+                period_structure_json_file=str(json_path)
+            )
+            testObject.load_prescient(
+                data_path=input_data_source,
+                representative_dates=["2020-01-28 00:00", "2020-07-05 00:00"],
+                representative_weights={
+                    "2020-01-28 00:00": 2,
+                    "2020-07-05 00:00": 1,
+                },
+            )
+
+        weights = testObject.representative_weights_dict
+        self.assertAlmostEqual(weights["2020-01-28 00:00"], 182.5)
+        self.assertAlmostEqual(weights["2020-07-05 00:00"], 91.25)
+
+    def test_duplicate_representative_dates_raise(self):
+        testObject = ExpansionPlanningData(
+            num_reps=2,
+            num_commit=24,
+            num_dispatch=1,
+            duration_representative_period=24,
+        )
+        with self.assertRaises(ValueError) as cm:
+            testObject.load_prescient(
+                data_path=input_data_source,
+                representative_dates=["2020-01-28 00:00", "2020-01-28 00:00"],
+            )
+        self.assertIn("appear more than once", str(cm.exception))
 
     def test_import_load_scaling_normal(self):
         # Test successful passthrough of load scaling function.

@@ -1065,20 +1065,36 @@ class ExpansionPlanningSolution:
         n_stages = len(stages)
         n_stage_rep_blocks = n_stages * n_rep_days
 
-        # Infer the number of plotted points in each
-        # stage/representative-period block from the model results.
-        if len(time_periods) % n_stage_rep_blocks != 0:
+        # Find where each stage/representative-period block starts in
+        # the (sorted) plotted time periods. Blocks can have different
+        # numbers of points when representative periods have
+        # different durations.
+        block_starts = {}
+        for idx, (stage_key, rep_key, _, _) in enumerate(time_periods):
+            if (stage_key, rep_key) not in block_starts:
+                block_starts[(stage_key, rep_key)] = idx
+
+        if len(block_starts) != n_stage_rep_blocks:
             raise ValueError(
-                "The number of plotted time periods is not divisible by "
-                "the number of stage/representative-period blocks. "
+                f"Found {len(block_starts)} stage/representative-period blocks "
+                f"in the results, but expected {n_stage_rep_blocks} "
+                f"({n_stages} stages x {n_rep_days} rep_days). "
                 "Check time_periods, rep_days, and stages."
             )
 
-        n_points_per_rep_period = len(time_periods) // n_stage_rep_blocks
+        block_keys = list(block_starts)
+        block_ends = {
+            key: (
+                block_starts[block_keys[i + 1]]
+                if i + 1 < len(block_keys)
+                else len(time_periods)
+            )
+            for i, key in enumerate(block_keys)
+        }
 
-        # Label the start of each representative period. If each
-        # representative-period block has 24 plotted points, also label
-        # the midpoint as 12:00.
+        # Label the start of each representative period. If a
+        # representative-period block has 24 plotted points, also
+        # label its midpoint as 12:00.
         tickvals = []
         ticktext = []
         rep_period_start_indices = []
@@ -1086,15 +1102,13 @@ class ExpansionPlanningSolution:
 
         multiple_stages = n_stages > 1
 
-        for stage_idx, stage in enumerate(stages):
-            stage_start_idx = stage_idx * n_rep_days * n_points_per_rep_period
-            stage_start_indices.append(stage_start_idx)
+        for stage in stages:
+            stage_blocks = [key for key in block_keys if key[0] == stage]
+            stage_start_indices.append(block_starts[stage_blocks[0]])
 
-            for rep_idx, day in enumerate(rep_days_dt):
-                start_idx = (
-                    stage_idx * n_rep_days * n_points_per_rep_period
-                    + rep_idx * n_points_per_rep_period
-                )
+            for key, day in zip(stage_blocks, rep_days_dt):
+                start_idx = block_starts[key]
+                n_points_in_block = block_ends[key] - start_idx
 
                 rep_period_start_indices.append(start_idx)
 
@@ -1105,7 +1119,7 @@ class ExpansionPlanningSolution:
                 tickvals.append(start_idx)
                 ticktext.append(label)
 
-                if n_points_per_rep_period == 24:
+                if n_points_in_block == 24:
                     noon_idx = start_idx + 12
                     noon_label = day.strftime("%b-%d 12:00")
                     if multiple_stages:

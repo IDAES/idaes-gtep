@@ -141,6 +141,9 @@ class ExpansionPlanningModel:
         # durations.
         check_period_structure_consistency(period_dict)
 
+        # NOTE: ExpansionPlanningData.load_prescient warns if
+        # commitment or dispatch periods are not one hour long.
+
         # Assign period structure attributes from the dictionary
         self.num_reps = period_dict["number_representative"]
         self.num_commit = period_dict["number_commitment"]
