@@ -441,7 +441,7 @@ class ExpansionPlanningSolution:
         rep_days_weights = {
             pyo.value(m.representativeDate[p]): pyo.value(m.weights[p])
             for p in m.representativePeriods
-        }          
+        }
 
         # Count assets in model and save a json file with this
         # information. Here we turn any Pyomo Set (including RangeSet)
