@@ -1395,15 +1395,12 @@ class ExpansionPlanningSolution:
         hours_per_period=1.0,
         cost_units="million",
     ):
-        """This method creates a set of analysis metrics from model
-        data and results.
+        """This method analyzes the results of a GTEP model run.
 
-        This method reads system information from the GTEP Pyomo
-        model, model data object, and saved JSON result files to
-        calculate aggregate solution metrics.
+        This method reads system information and results from saved
+        JSON files to calculate aggregate solution metrics.
 
         :param results_path: Directory containing saved result JSON files.
-        :param gtep_model: Solved ExpansionPlanningModel object.
         :param save_csv: If True, save calculated metrics to CSV.
                          Defaults to True.
         :param csv_path: Optional output path for the metrics CSV file.
@@ -1862,19 +1859,28 @@ class ExpansionPlanningSolution:
         representative day and, optionally, a single hour from the
         computed stackgraph data.
 
+        Parameters
+        ----------
         rep_days : list[str]
-                   List of representative‑day strings exactly as
-                   produced in `create_stackgraph`
-                   (e.g. `["2030-02-01 00:00", …]`).
+            List of representative‑day strings exactly as produced in
+            `create_stackgraph` (e.g. `["2030-02-01 00:00", …]`).
         target_day : str
-                     Representative‑day string to inspect (it must
-                     appear in `rep_days`).
+            Representative‑day string to inspect (it must appear in `rep_days`).
         target_hour : int | None, optional
-                      Hour of the day (0‑23).  If `None` the method
-                      returns the full 24‑hour profile for the day;
-                      otherwise only the requested hour is returned.
-        return dict
-               {
+            Hour of the day (0‑23).  If `None` the method returns the full
+            24‑hour profile for the day; otherwise only the requested hour is
+            returned.
+        save_csv : bool, default=False
+            If True, save calculated metrics to CSV.
+        results_path : Path
+            Directory containing saved result JSON files.
+
+        Returns
+        -------
+        dict
+            A dictionary containing the requested values with the structure::
+               
+                {
                 "day": <target_day>,
                 "hour": <hour or "all">,
                 "load_mw": <float>,
@@ -1951,7 +1957,7 @@ class ExpansionPlanningSolution:
                 day_results["generation_mw"].setdefault(gk, 0.0)
                 day_results["generation_mw"][gk] += value
 
-        if save_csv:
+        if :
             results_path = os.path.join(
                 results_path, f"day_results_{target_day}_{target_hour}.csv"
             )
