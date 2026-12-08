@@ -438,6 +438,7 @@ class ExpansionPlanningSolution:
                     for p in param:
                         loads[param[p].name] = pyo.value(param[p])
 
+        rep_days = [pyo.value(m.representativeDate[p]) for p in m.representativePeriods]
         rep_days_weights = {
             pyo.value(m.representativeDate[p]): pyo.value(m.weights[p])
             for p in m.representativePeriods
