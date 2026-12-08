@@ -438,19 +438,8 @@ class ExpansionPlanningSolution:
                     for p in param:
                         loads[param[p].name] = pyo.value(param[p])
 
-        rep_days = []
-        for param in m.component_objects(pyo.Param, descend_into=True):
-            if "Date" in param.name:
-                for p in param:
-                    rep_days.append(pyo.value(param[p]))
-
-        weights = []
-        for param in m.component_objects(pyo.Param, descend_into=True):
-            if "weights" in param.name:
-                for p in param:
-                    weights.append(pyo.value(param[p]))
-
-        rep_days_weights = dict(zip(rep_days, weights))
+        rep_days_weights = {pyo.value(m.representativeDate[p]): pyo.value(m.weights[p])
+                                for p in m.representativePeriods}          
 
         # Count assets in model and save a json file with this
         # information. Here we turn any Pyomo Set (including RangeSet)
