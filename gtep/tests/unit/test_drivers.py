@@ -155,7 +155,6 @@ def test_analysis_driver_runs(gtep_dir):
 
         # Copy the required input data.
         shutil.copytree(gtep_dir / "data" / "5bus", temp_dir / "data" / "5bus")
-        shutil.copytree(gtep_dir / "data" / "costs", temp_dir / "data" / "costs")
 
         # Run the main driver to generate results.
         explicit_driver = gtep_dir / "driver.py"
