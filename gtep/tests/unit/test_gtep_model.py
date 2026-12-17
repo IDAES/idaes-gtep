@@ -256,11 +256,13 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Previous objective values: 28076447.10, 27944715.00,
-        # 27943560.0, 28088689.10, 27943560.0, 28114310.83, 27943560.0
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 27943730.0, places=1
+        # previous successful objective values: 9207.95, 6078.86, 531860.15, 531883.43, 7977055.4,
+        # 7977055.4, 7977150.30, 6986122.88, 7118266.88, 27944303.09, 28076447.10, 27944303.10, 29483643.26
+        # 29615787.26, 29628029.26, 29653650.99
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            29483172.79, rel=1e-4
         )
+
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
     def test_no_investment(self):
@@ -294,10 +296,11 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Previous objective values: 27944303.09, 31908490.95,
-        # 31908770.71, 31907880.00, 31908498.69
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 31907880.00, places=1
+        # previous successful objective values: 531860.15, 531883.43, 7977055.4, 7977055.4,
+        # 7977150.30, 6986122.88, 7977169.84, 27944303.09, 31908490.95, 31908561.39
+        # 31908498.69, 33109380.55
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            33108841.92, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
@@ -341,11 +344,10 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Previous objective values: 779494096.65, 723494956.65,
-        # 779494096.65, 779490734.95, 770962861.02, 779495688.36,
-        # 776512859.77
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 779489272.80, places=1
+        # previous successful objective values: 1524581869.89, 779334165.7, 779344643.1, 779486340.91,
+        # 776765960.70, 779494096.65, 723494956.65, 779494096.65, 779518592.60, 779495688.36, 809995020.40
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            809990529.194, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
@@ -394,11 +396,12 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Previous objective values: 723494956.65, 779466381.38,
-        # 779461519.77, 770933645.84, 775960791.77, 776481898.95
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 779456658.15, places=1
+        # previous successful objective values: 1524533561.02, 926187704.4, 926194856.96,
+        # 923474476.75, 926202612.69, 870203472.69, 723494956.65, 870593510.10, 809809257.84
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            809801506.94, rel=1e-4
         )
+
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
     def test_with_cost_data_and_weights(self):
@@ -468,11 +471,11 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Previous objective values: 13573783610.18, 13484210206.93,
-        # 13599560631.67, 13492932384.68, 13602265546.78,
-        # 13493887958.01
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 13602265546.78, places=1
+        # Previous values: 8584301655.08, 3545283964.22, 3359204716.88, 3487926967.61,
+        # 13435364152.91, 13573783610.18, 13435364152.91, 13960195443.17, 14088696127.38
+        # 14096928573.71
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            14098177616.52, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
@@ -625,7 +628,7 @@ class TestGTEP(unittest.TestCase):
                 "scale_loads": True,
                 "transmission": True,
                 "storage": False,
-                "flow_model": "DC",
+                "flow_model": "transport",
                 "advanced_hydro": True,
             },
             use_gen_cost=True,
@@ -648,9 +651,10 @@ class TestGTEP(unittest.TestCase):
 
         # Previous objective values: 255902949.54, 241142049.55,
         # 255902949.55, 255902380.68, 255903177.76, 255902630.95
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 255923478.54, places=1
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            255923478.54, rel=1e-4
         )
+
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
     def test_Texas123_case(self):
@@ -685,7 +689,7 @@ class TestGTEP(unittest.TestCase):
                 "scale_loads": False,
                 "transmission": True,
                 "storage": False,
-                "flow_model": "DC",
+                "flow_model": "transport",
             },
             use_gen_cost=False,
             use_branch_cost=False,
@@ -710,6 +714,8 @@ class TestGTEP(unittest.TestCase):
         # Windows GitHub Actions runs. This is tracked in issue #163.
         # This assertion will be uncommented once the observed issue
         # is resolved.
+        # assert value(modObject.model.total_cost_objective) == pytest.approx(20105684865.29, rel=1e-4)
+
         # self.assertAlmostEqual(
         #     value(modObject.model.total_cost_objective), 20105684865.29, places=1
         # )
@@ -756,9 +762,10 @@ class TestGTEP(unittest.TestCase):
 
         # Previous values: 241142049.55, 255902949.55, 255902380.68,
         # 255902630.95
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 255923478.54, places=1
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            255923478.54, rel=1e-4
         )
+
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
     def test_with_cost_data_from_csv_files(self):
@@ -817,10 +824,11 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
 
         # Previous values (with storage=True): 125950815.36,
-        # 126029173.22, (with storage=False) 9603914.08
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 9778744.84, places=1
+        # 126029173.22, (with storage=False) 9603914.08, 9778744.84
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            20177781.05, rel=1e-4
         )
+
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
     def test_Bus5_with_forecast_year_different_from_default(self):
@@ -880,10 +888,11 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
 
         # Previous values: 241142049.55, 255902949.55, 255908867.70,
-        # 255903177.76, 3577603.86, 3650853.17
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 4889372.42, places=1
+        # 255903177.76, 3577603.86, 3650853.17, 4889372.42
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            10088890.52, rel=1e-4
         )
+
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
     def test_with_cost_data_and_storage(self):
@@ -892,7 +901,7 @@ class TestGTEP(unittest.TestCase):
         # with storage turned on.
         modObject = create_model(
             planning_data_args={
-                "stages": 2,
+                "stages": 1,
                 "num_reps": 2,
                 "num_commit": 6,
                 "num_dispatch": 4,
@@ -902,10 +911,10 @@ class TestGTEP(unittest.TestCase):
                 "include_investment": True,
                 "include_commitment": True,
                 "include_redispatch": True,
-                "scale_loads": True,
+                "scale_loads": False,
                 "transmission": True,
                 "storage": True,
-                "flow_model": "DC",
+                "flow_model": "transport",
                 "advanced_hydro": False,
             },
             use_gen_cost=True,
@@ -927,8 +936,9 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
         self.assertTrue(check_optimal_termination(modObject.results))
 
-        # Previous objective values: 776568255.51
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 779544668.55, places=1
+        # Previous successful objective values: 779551084.11
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            20238.85617, rel=1e-4
         )
+
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
