@@ -710,7 +710,9 @@ class TestGTEP(unittest.TestCase):
         # Windows GitHub Actions runs. This is tracked in issue #163.
         # This assertion will be uncommented once the observed issue
         # is resolved.
-        assert value(modObject.model.total_cost_objective) == pytest.approx(20105684865.29, rel=1e-4)
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            20105684865.29, rel=1e-4
+        )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
