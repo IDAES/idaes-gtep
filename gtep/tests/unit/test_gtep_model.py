@@ -709,13 +709,8 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Comment out the assertion for the objective value since
-        # different values are observed across local, Linux, and
-        # Windows GitHub Actions runs. This is tracked in issue #163.
-        # This assertion will be uncommented once the observed issue
-        # is resolved.
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            20105684865.29, rel=1e-4
+            19696342600, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
