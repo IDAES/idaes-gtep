@@ -757,7 +757,11 @@ def add_gen_branch_cost_parameters(m):
     m.branchInvestmentCost = pyo.Param(
         m.lines,
         m.years,
-        initialize=m.mc.cost_dicts["branch"]["capex"],
+        initialize={
+            (branch, year): value
+            for (branch, year), value in m.mc.cost_dicts["branch"]["capex"].items()
+            if branch in m.lines
+        },
         mutable=True,
         units=u.USD / u.MW,
         doc="Investment cost for each branch by year",
@@ -766,7 +770,11 @@ def add_gen_branch_cost_parameters(m):
     m.branchFixedCost = pyo.Param(
         m.lines,
         m.years,
-        initialize=m.mc.cost_dicts["branch"]["fixed_ops_cost"],
+        initialize={
+            (branch, year): value
+            for (branch, year), value in m.mc.cost_dicts["branch"]["fixed_ops_cost"].items()
+            if branch in m.lines
+        },
         mutable=True,
         units=u.USD / u.MW,
         doc="Fixed cost for each branch by year",
@@ -775,7 +783,11 @@ def add_gen_branch_cost_parameters(m):
     m.branchVariableCost = pyo.Param(
         m.lines,
         m.years,
-        initialize=m.mc.cost_dicts["branch"]["var_ops_cost"],
+        initialize={
+            (branch, year): value
+            for (branch, year), value in m.mc.cost_dicts["branch"]["var_ops_cost"].items()
+            if branch in m.lines
+        },
         mutable=True,
         units=u.USD / u.MW,
         doc="Variable cost for each branch by year",
