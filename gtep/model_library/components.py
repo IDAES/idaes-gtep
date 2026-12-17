@@ -772,7 +772,9 @@ def add_gen_branch_cost_parameters(m):
         m.years,
         initialize={
             (branch, year): value
-            for (branch, year), value in m.mc.cost_dicts["branch"]["fixed_ops_cost"].items()
+            for (branch, year), value in m.mc.cost_dicts["branch"][
+                "fixed_ops_cost"
+            ].items()
             if branch in m.lines
         },
         mutable=True,
@@ -785,7 +787,9 @@ def add_gen_branch_cost_parameters(m):
         m.years,
         initialize={
             (branch, year): value
-            for (branch, year), value in m.mc.cost_dicts["branch"]["var_ops_cost"].items()
+            for (branch, year), value in m.mc.cost_dicts["branch"][
+                "var_ops_cost"
+            ].items()
             if branch in m.lines
         },
         mutable=True,
