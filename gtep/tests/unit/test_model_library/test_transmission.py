@@ -55,7 +55,7 @@ class TestTransmission(unittest.TestCase):
         model_config.update(config)
 
         data_path = Path(__file__).resolve().parents[3] / "data" / "123_Bus_Resil_Week"
-        data_object, _ = create_data(
+        data_object, cost_data = create_data(
             input_data_path=data_path,
             planning_data_args={
                 "stages": 1,
@@ -65,7 +65,6 @@ class TestTransmission(unittest.TestCase):
                 "duration_representative_period": 1,
             },
             prescient_data_args={"representative_dates": ["2019-01-28 00:00"]},
-            include_cost_data=False,
         )
 
         # Individual tests can modify the data for testing
@@ -76,7 +75,7 @@ class TestTransmission(unittest.TestCase):
         mod_object = ExpansionPlanningModel(
             config=model_config,
             data=data_object,
-            cost_data=None,
+            cost_data=cost_data,
         )
         mod_object.create_model()
         self.m = mod_object.model

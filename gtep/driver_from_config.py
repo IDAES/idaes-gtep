@@ -79,7 +79,7 @@ def main(config_path):
 
     # -------------------------------------------------------------------
     # Create directory to save results using the GTEP solution class.
-    sol_object = ExpansionPlanningSolution(data_path)
+    sol_object = ExpansionPlanningSolution()
 
     results_config = config.get("results", {})
     case_name = Path(data_path).name
@@ -131,21 +131,14 @@ def main(config_path):
     # Create cost data processing object.
     cost_config = config.get("cost_data", {})
 
-    if cost_config.get("enabled", True):
-        bus_data_path = cost_config["bus_data_path"]
-        cost_data_path = cost_config["cost_data_path"]
-        ng_cost_path = cost_config["ng_cost_path"]
-        candidate_gens = cost_config["candidate_gens"]
-
-        data_processing_object = DataProcessing()
-        data_processing_object.load_gen_data(
-            bus_data_path,
-            cost_data_path,
-            ng_cost_path,
-            candidate_gens,
-        )
-    else:
-        data_processing_object = None
+    data_processing_object = DataProcessing()
+    data_processing_object.load_cost_data(
+        data_object=data_object,
+        use_gen_cost=cost_config.get("use_gen_cost", True),
+        use_branch_cost=cost_config.get("use_branch_cost", True),
+        use_storage_cost=cost_config.get("use_storage_cost", True),
+        data_path=data_path,
+    )
 
     # -------------------------------------------------------------------
     # Populate and create GTEP model.
@@ -227,7 +220,6 @@ def main(config_path):
         sol_object.create_plots(
             case_json,
             dir_name,
-            data_path,
             plot_type,
         )
 
@@ -238,6 +230,15 @@ def main(config_path):
         ]
 
         sol_object.create_stackgraph(dir_name, rep_days)
+
+    if plot_config.get("analysis", False):
+        sol_object.create_analysis(
+            results_path=dir_name,
+            save_csv=True,
+            csv_path=f"{dir_name}/analysis_metrics.csv",
+            hours_per_period=1.0,
+            cost_units="million",
+        )
 
     logger.info("GTEP run complete.")
 
