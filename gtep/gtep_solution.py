@@ -1129,7 +1129,7 @@ class ExpansionPlanningSolution:
             loads_trace.append(total_load)
 
         # Build load_shed dict: sum all buses for each (stage, period,
-        # commitment)
+        # commitment, dispatch)
         load_shed = {}
         for g, val in load_shed_data.items():
             c = list(pyo.ComponentUID(g)._cids)
@@ -1143,15 +1143,18 @@ class ExpansionPlanningSolution:
             period_dict = stage_dict[period]
             _, (commitment,) = c.pop(0)
             if commitment not in period_dict:
-                period_dict[commitment] = 0
-            period_dict[commitment] += val  # Sum all buses for this time period
+                period_dict[commitment] = {}
+            commitment_dict = period_dict[commitment]
+            _, (dispatch,) = c.pop(0)
+            if dispatch not in commitment_dict:
+                commitment_dict[dispatch] = 0
+            commitment_dict[dispatch] += val  # Sum all buses for this time period
 
-        # Build load_shed_trace to match time_periods (repeat for each
-        # dispatch)
+        # Build load_shed_trace to match time_periods
         load_shed_trace = []
         for s, p, c, d in time_periods:
             try:
-                total_shed = load_shed[s][p][c]
+                total_shed = load_shed[s][p][c][d]
             except KeyError:
                 total_shed = 0
             load_shed_trace.append(total_shed)

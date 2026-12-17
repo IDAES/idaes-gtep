@@ -124,7 +124,7 @@ def _branch_ac_data(m, branch):
     return fb, tb, G, B, phase_shift
 
 
-def add_investment_transmission_constraints(m, b, investment_stage):
+def add_investment_transmission_constraints(m, b, investment_stage, year):
     non_static_lines = m.nonStaticLines
     candidate_lines = m.candidateLines
 
@@ -144,13 +144,13 @@ def add_investment_transmission_constraints(m, b, investment_stage):
 
         return sum(
             m.transmissionCapacity[branch]
-            * m.branchInvestmentCost[branch]
+            * m.branchInvestmentCost[branch, year]
             * m.branchCapitalMultiplier[branch]
             * b.branchInstalled[branch].indicator_var.get_associated_binary()
             for branch in non_static_lines
         ) + sum(
             m.transmissionCapacity[branch]
-            * m.branchInvestmentCost[branch]
+            * m.branchInvestmentCost[branch, year]
             * m.branchExtensionMultiplier[branch]
             * b.branchExtended[branch].indicator_var.get_associated_binary()
             for branch in non_static_lines
