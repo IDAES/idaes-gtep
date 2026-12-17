@@ -27,7 +27,6 @@ def create_data(
     use_gen_cost: bool = False,
     use_branch_cost: bool = False,
     use_storage_cost: bool = False,
-    data_path: Path | None = None,
 ):
     """Create and load the ExpansionPlanningData object and,
     optionally, create the DataProcessing cost-data object.
@@ -47,7 +46,6 @@ def create_data(
                           Defaults to False.
     :use_storage_costs:   Select to use storage cost from input data file.
                           Defaults to False.
-    :data_path:           Data directory to read cost-related values.
 
     :return: Tuple of data object and cost-data object.
 
@@ -109,7 +107,6 @@ def create_model(
                                         Defaults to False.
     :param use_storage_cost:            Select to use storage cost data from data file.
                                         Defaults to False.
-    :param data_path:                   Data directory to read cost-related values.
 
     """
 

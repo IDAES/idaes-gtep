@@ -291,7 +291,7 @@ def create_stages(
 
     for investment_stage in m.stages:
         b_inv = m.investmentStage[investment_stage]
-        b_inv.year = m.years[investment_stage]
+        b_inv.year = m.years.at(investment_stage)
 
         # Declare investment parameters, variables, and status
         # disjuncts for generators and transmission lines and storage,

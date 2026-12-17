@@ -64,15 +64,15 @@ To use this cost feature, enable the following configuration options
 in your driver:
 
     ```bash
-    include_cost_data = True
-    use_cost_from_data_files = True
-    data_path = "<path_to_input_data_files>"
+    use_gen_cost = True
+    use_branch_cost = True
+    use_storage_cost = True
     ```
 
 Note that the input CSV values are illustrative examples for
 populating cost parameters in the model (assumed values). For branches
 and storage, all cost values are set to 0, except for lifetime, which
-has a default value of (as defined in `gtep_data_processing.py`).
+has a default value of 3 (as defined in `gtep_data_processing.py`).
 
 ## References
 

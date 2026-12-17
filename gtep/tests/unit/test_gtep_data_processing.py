@@ -59,7 +59,6 @@ class TestGTEPDataProcessing(unittest.TestCase):
                 path=csv_path,
                 prefixes=prefixes,
                 cost_attr=f"{asset_type}_cost_data",
-                required=True,
             )
 
             # Check if cost data is loaded on this asset type.

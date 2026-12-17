@@ -581,15 +581,11 @@ def add_gen_branch_cost_parameters(m):
     thermal generators fuel costs for stage years. The costs
     parameters support multi-year planning with year-indexed values.
 
-    The cost data source depends on configuration values:
+    To include generator cost data from gen.csv, set the configuration
+    option use_gen_cost=True.
 
-        - If include_cost_data=True and
-          use_cost_from_data_files=False, it adds costs from
-          pre-converted spreadsheet data from m.mc.gen_cost_data.
-
-        - If include_cost_data=True and use_cost_from_data_files=True,
-          it adds {cost_type}_{year} data from input data files
-          'gen.csv' and 'branch.csv' files.
+    To include branch cost data from branch.csv, set the configuration
+    option use_branch_cost=True.
 
     The required units for relevant costs are:
         fixed_ops_cost_<year>     : USD/MWh
@@ -756,13 +752,3 @@ def add_gen_branch_cost_parameters(m):
         units=u.dimensionless,
         doc="Cost of life extension for each branch expressed as a fraction of initial investment cost",
     )
-
-    # m.generatorInvestmentCost.display()
-    # m.generatorFixedCost.display()
-    # m.generatorVariableCost.display()
-    # m.fuelCost.display()
-    # m.fuelCostReactive.display()
-    # m.branchInvestmentCost.display()
-    # m.branchFixedCost.display()
-    # m.branchVariableCost.display()
-    # quit()

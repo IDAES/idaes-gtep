@@ -72,7 +72,7 @@ class DataProcessing:
             },
         }
 
-    def load_and_check_cost_csv(self, path, prefixes, cost_attr, required=False):
+    def load_and_check_cost_csv(self, path, prefixes, cost_attr):
         """This method loads cost data from case-input CSV files.
 
         This function is used when cost data is already included in
@@ -82,15 +82,13 @@ class DataProcessing:
         loaded dataframe on the requested ``DataProcessing``
         attribute.
 
+        :param path:            The path to the CSV file.
         :param prefixes:        List of required column prefixes.
                                 Each prefix must match at least one
                                 column in the file.
         :param cost_attr:       Name of the ``DataProcessing`` attribute
                                 where the loaded dataframe should be
                                 stored.
-        :param required:        If True, raise ``FileNotFoundError``
-                                when the file is missing. If False,
-                                skip missing files.
 
         """
 
@@ -114,11 +112,10 @@ class DataProcessing:
         if missing_cols:
 
             logger.error(
-                "Cost data from '%s' cannot be loaded because the"
-                "required cost columns are missing: %s. Please set "
-                "`use_cost_from_data_files` to False or add the required "
-                "columns to the corresponding gen.csv, storage.csv, "
-                "or branch.csv file.",
+                "Cost data from '%s' cannot be loaded because the "
+                "required cost columns are missing: %s. Please add "
+                "the required columns to the corresponding gen.csv, "
+                "storage.csv, or branch.csv file.",
                 path.name,
                 missing_cols,
             )
@@ -319,7 +316,6 @@ class DataProcessing:
                 data_path / "gen.csv",
                 prefixes=["fuel_cost_"] + self.cost_prefixes,
                 cost_attr="generator_cost_data",
-                required=True,
             )
         else:
             logger.warning(
@@ -355,7 +351,6 @@ class DataProcessing:
                 data_path / "branch.csv",
                 prefixes=self.cost_prefixes,
                 cost_attr="branch_cost_data",
-                required=False,
             )
         else:
             logger.warning(
@@ -392,7 +387,6 @@ class DataProcessing:
                     data_path / "storage.csv",
                     prefixes=self.cost_prefixes,
                     cost_attr="storage_cost_data",
-                    required=False,
                 )
             else:
                 logger.warning(
@@ -402,7 +396,7 @@ class DataProcessing:
 
         else:
             logger.warning(
-                "No cost data is added to the cost modeling data object. "
+                "No storage cost data is added to the cost modeling data object. "
                 "Using default values from data_object."
             )
 

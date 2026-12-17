@@ -639,13 +639,9 @@ def add_commitment_storage_constraints(b):
 
 def add_storage_cost_parameters(m):
     """Add and populate storage cost parameters for stage years. The
-    costs parameters support multi-year planning with year-indexed
-    values.
-
-    Cost data source depends on configuration values:
-
-        - If include_cost_data=True and use_cost_from_data_files=True, use
-          {cost_type}_{year} data from storage.csv file.
+    cost parameters support multi-year planning with year-indexed
+    values. Set the configuration option use_storage_cost=True to use
+    {cost_type}_{year} data from the storage.csv file.
 
     The units required by the model parameters are:
 
@@ -655,6 +651,8 @@ def add_storage_cost_parameters(m):
 
     """
 
+    # FIXME: Default values should be set when processing the input data
+    # and should not be hard-coded here
     m.storageLifetime = pyo.Param(
         m.storage,
         initialize={stor: 3 for stor in m.storage},
