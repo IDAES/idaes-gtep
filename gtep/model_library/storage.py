@@ -23,9 +23,13 @@ References regarding storage initialization and temporal linking:
     https://arxiv.org/pdf/2308.16814
 """
 
+import logging
+
 import pyomo.environ as pyo
 from pyomo.environ import units as u
 from pyomo.core.base.block import BlockData
+
+logger = logging.getLogger("gtep.model_library.storage")
 
 
 def add_storage_params(m: pyo.Model):
@@ -168,15 +172,6 @@ def add_storage_params(m: pyo.Model):
         doc="Cost of life extension, as a fraction of initial investment cost",
     )
 
-    m.storageLifetimes = pyo.Param(
-        m.storage,
-        initialize={stor: 3 for stor in m.storage},
-        mutable=True,
-        domain=pyo.NonNegativeReals,
-        units=u.year,
-        doc="Lifetime of each storage unit",
-    )
-
     m.storageChargeLimit = pyo.Param(
         initialize=sum(pyo.value(m.chargeMax[bat]) for bat in m.storage),
         mutable=True,
@@ -193,57 +188,7 @@ def add_storage_params(m: pyo.Model):
         doc="Maximum storage discharging per dispatch period, in MW",
     )
 
-    m.chargingCost = pyo.Param(
-        m.storage,
-        initialize={
-            bat: m.md.data["elements"]["storage"][bat]["charge_cost"]
-            for bat in m.storage
-        },
-        domain=pyo.NonNegativeReals,
-        units=u.USD / (u.MW * u.hr),
-        doc="Cost to charge (in USD/MWh)",
-    )
-
-    m.dischargingCost = pyo.Param(
-        m.storage,
-        initialize={
-            bat: m.md.data["elements"]["storage"][bat]["discharge_cost"]
-            for bat in m.storage
-        },
-        domain=pyo.NonNegativeReals,
-        units=u.USD / (u.MW * u.hr),
-        doc="Cost to discharge (in USD/MWh)",
-    )
-
-    m.storageInvestmentCost = pyo.Param(
-        m.storage,
-        initialize={
-            bat: m.md.data["elements"]["storage"][bat]["investment_cost"]
-            for bat in m.storage
-        },
-        mutable=True,
-        domain=pyo.NonNegativeReals,
-        units=u.USD / (u.MW * u.hr),  # Soraya has u.USD / u.MW
-        doc="Future not real cost; based on idealized targets, in $/MWh",
-    )
-
-    m.storageFixedCost = pyo.Param(
-        m.storage,
-        initialize={stor: 0 for stor in m.storage},
-        mutable=True,
-        domain=pyo.NonNegativeReals,
-        units=u.USD / (u.MW * u.hr),
-        doc="Storage fixed operating costs, in USD/MWh",
-    )
-
-    m.storageVarCost = pyo.Param(
-        m.storage,
-        initialize={stor: 0 for stor in m.storage},
-        mutable=True,
-        domain=pyo.NonNegativeReals,
-        units=u.USD / (u.MW * u.hr),
-        doc="Storage variable costs, in USD/MWh",
-    )
+    add_storage_cost_parameters(m)
 
 
 def add_storage_state_disjuncts(b: BlockData):
@@ -381,27 +326,35 @@ def add_storage_state_disjuncts(b: BlockData):
         )
 
 
-def add_investment_storage_constraints(m, b, investment_stage):
+def add_investment_storage_constraints(m, b, investment_stage, year):
 
     # Fix "in-service" batteries initial investment state based on input
     for stor in m.storage:
-        in_service = m.md.data["elements"]["storage"][stor]["in_service"]
 
         if investment_stage == m.stages.first():
-            b.storOperational[stor].indicator_var.fix(in_service)
+            if m.md.data["elements"]["storage"][stor]["in_service"]:
+                b.storOperational[stor].indicator_var.fix(True)
+            else:
+                b.storOperational[stor].indicator_var.fix(False)
+                b.storExtended[stor].indicator_var.fix(False)
+
+            # Candidates should not be retired in the first stage
+            # because they do not exist yet
+            if str(stor).endswith("-c"):
+                b.storRetired[stor].indicator_var.fix(False)
 
     @b.Expression(doc="Storage investment costs in $")
     def storage_investment_cost(b):
         m = b.model()
 
         return sum(
-            m.storageInvestmentCost[bat]
+            m.storageInvestmentCost[bat, year]
             * m.storageCapacity[bat]  # Soraya has m.chargeMax, as it was previously
             * m.storageCapitalMultiplier[bat]
             * b.storInstalled[bat].indicator_var.get_associated_binary()
             for bat in m.storage
         ) + sum(
-            m.storageInvestmentCost[bat]
+            m.storageInvestmentCost[bat, year]
             * m.storageCapacity[bat]
             * m.storageExtensionMultiplier[bat]
             * b.storExtended[bat].indicator_var.get_associated_binary()
@@ -690,3 +643,81 @@ def add_commitment_storage_constraints(b):
             b.dispatchPeriod[disp_per].storageCostDispatch
             for disp_per in b.dispatchPeriods
         )
+
+
+def add_storage_cost_parameters(m):
+    """Add and populate storage cost parameters for stage years. The
+    cost parameters support multi-year planning with year-indexed
+    values. Set the configuration option use_storage_cost=True to use
+    {cost_type}_{year} data from the storage.csv file.
+
+    The units required by the model parameters are:
+
+        fixed_ops_cost_<year> = USD / MW hr
+        var_ops_cost_<year> = USD / MW hr
+        capex_<year> = USD / MW hr
+
+    """
+
+    # FIXME: Default values should be set when processing the input data
+    # and should not be hard-coded here
+    m.storageLifetime = pyo.Param(
+        m.storage,
+        initialize={stor: 3 for stor in m.storage},
+        mutable=True,
+        domain=pyo.NonNegativeReals,
+        units=u.year,
+        doc="Lifetime of each storage unit",
+    )
+
+    m.chargingCost = pyo.Param(
+        m.storage,
+        initialize={
+            bat: m.md.data["elements"]["storage"][bat]["charge_cost"]
+            for bat in m.storage
+        },
+        domain=pyo.NonNegativeReals,
+        units=u.USD / (u.MW * u.hr),
+        doc="Cost to charge (in USD/MWh)",
+    )
+
+    m.dischargingCost = pyo.Param(
+        m.storage,
+        initialize={
+            bat: m.md.data["elements"]["storage"][bat]["discharge_cost"]
+            for bat in m.storage
+        },
+        domain=pyo.NonNegativeReals,
+        units=u.USD / (u.MW * u.hr),
+        doc="Cost to discharge (in USD/MWh)",
+    )
+
+    m.storageInvestmentCost = pyo.Param(
+        m.storage,
+        m.years,
+        initialize=m.mc.cost_dicts["storage"]["capex"],
+        mutable=True,
+        domain=pyo.NonNegativeReals,
+        units=u.USD / (u.MW * u.hr),
+        doc="Future not real cost; based on idealized targets, in $/MWh",
+    )
+
+    m.storageFixedCost = pyo.Param(
+        m.storage,
+        m.years,
+        initialize=m.mc.cost_dicts["storage"]["fixed_ops_cost"],
+        mutable=True,
+        domain=pyo.NonNegativeReals,
+        units=u.USD / (u.MW * u.hr),
+        doc="Storage fixed operating costs, in USD/MWh",
+    )
+
+    m.storageVariableCost = pyo.Param(
+        m.storage,
+        m.years,
+        initialize=m.mc.cost_dicts["storage"]["var_ops_cost"],
+        mutable=True,
+        domain=pyo.NonNegativeReals,
+        units=u.USD / (u.MW * u.hr),
+        doc="Storage variable costs, in USD/MWh",
+    )
