@@ -228,18 +228,21 @@ class TestGTEP(unittest.TestCase):
             m_commit.genOn["4_STEAM"].max_spinning_reserve[1].expr,
         )
 
-    def test_solve_bigm(self):
+    def test_solve_bigm_and_scale_loads_false(self):
         # Solve the debug model as is
         modObject = create_model(
             planning_data_args={
                 "stages": 1,
                 "num_reps": 1,
-                "num_commit": 1,
+                "num_commit": 24,
                 "num_dispatch": 1,
-                "duration_representative_period": 1,
+                "duration_representative_period": 24,
             },
             prescient_data_args={
                 "representative_dates": ["2020-01-28 00:00"],
+            },
+            config={
+                "scale_loads": False,
             },
         )
 
@@ -260,26 +263,27 @@ class TestGTEP(unittest.TestCase):
         # 7977055.4, 7977150.30, 6986122.88, 7118266.88, 27944303.09, 28076447.10, 27944303.10, 29483643.26
         # 29615787.26, 29628029.26, 29653650.99, 29483172.79
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            27943730.00, rel=1e-4
+            16.57722, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
-    def test_no_investment(self):
+    def test_no_investment_and_scale_loads_false(self):
         # Solve the debug model with no investment
         modObject = create_model(
             planning_data_args={
                 "stages": 1,
                 "num_reps": 1,
-                "num_commit": 1,
+                "num_commit": 24,
                 "num_dispatch": 1,
-                "duration_representative_period": 1,
+                "duration_representative_period": 24,
             },
             prescient_data_args={
                 "representative_dates": ["2020-01-28 00:00"],
             },
             config={
                 "include_investment": False,
+                "scale_loads": False,
             },
         )
 
@@ -300,7 +304,7 @@ class TestGTEP(unittest.TestCase):
         # 7977150.30, 6986122.88, 7977169.84, 27944303.09, 31908490.95, 31908561.39
         # 31908498.69, 33109380.55, 33108841.92
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            31907880.00, rel=1e-4
+            525.50243, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)

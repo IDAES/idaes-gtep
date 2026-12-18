@@ -13,7 +13,7 @@ This dataset applies the following modifications:
 
 | File | Modification | Reason |
 |---|---|---|
-| `gen.csv` | Removed heat rate data from the `HR_avg_0`, `HR_incr_1`, `HR_incr_2`, and `HR_incr_3` columns | The original data did not provide units for these values |
+| `gen.csv` | Removed original heat rate data from the `HR_avg_0`, `HR_incr_1`, `HR_incr_2`, and `HR_incr_3` columns and populated with arbitrary values | The original data did not provide units for these values |
 
 The following heat rate values were removed from `gen.csv`:
 
@@ -25,9 +25,9 @@ The following heat rate values were removed from `gen.csv`:
 | `4_STEAM` | 179457.9999 | 124504.3483 | 125050 | 133643.478 |
 
 These values were removed because their units were not specified in
-the original dataset. Since heat rate values are used in fuel cost
-calculations, retaining values with unclear units could lead to
-incorrect cost estimates.
+the original dataset. We repopulated with arbitrary values, and the 
+user will want to set more realistic values for heat rate, fuel price, or 
+fuel cost when doing more than just exploring or testing the software. 
 
 ## Storage data
 
