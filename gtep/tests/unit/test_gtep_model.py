@@ -653,9 +653,10 @@ class TestGTEP(unittest.TestCase):
 
         # Previous values: 779418083.72, 767038945.08, 767708848.64, 255902949.54, 241142049.55, 255902949.55
         # 255908867.70, 255903177.76, 259808297.97
-        self.assertAlmostEqual(
-            value(modObject.model.total_cost_objective), 259828529.17, places=1
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            259828529.17, rel=1e-4
         )
+
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
     def test_with_cost_data_and_hydro_budgeted(self):
