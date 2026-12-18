@@ -63,7 +63,7 @@ def add_commitment_parameters(b, commitment_period, investmentStage):
         nameplate = m.renewableCapacityNameplate[renewableGen]
         return b.renewableCapacityExpected[renewableGen] / nameplate
 
-    if m.config["advanced_hydro"]:
+    if m.config["hydro_advanced"]:
         hydro.fix_hydropower_limits(b, commitment_period)
 
     # [TODO: Redesign load scaling and allow nature of
@@ -166,7 +166,7 @@ def add_commitment_constraints(b, comm_per, year):
                 for gen in m.renewableGenerators
             )
 
-            if m.config["advanced_hydro"]:
+            if m.config["hydro_advanced"]:
                 op_cost_gen_state += sum(
                     m.generatorFixedCost[gen, year]
                     * b.commitmentPeriodLength
