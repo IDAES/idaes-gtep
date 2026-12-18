@@ -128,6 +128,7 @@ class TestExpansionPlanningSolution(unittest.TestCase):
             expected_files_with_dicts = [
                 "renewable_investments.json",
                 "dispatchable_investments.json",
+                "storage_investments.json",
                 "load_shed.json",
                 "costs.json",
                 "flows.json",
