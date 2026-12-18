@@ -38,6 +38,11 @@ of its columns are essential. The bundled ``gtep/data/5bus`` folder is
 a complete working example of every file; the easiest way to start a
 new system is to copy it and replace its contents.
 
+Currently, GTEP is built on loading capabilities of prescient and EGRET. 
+This means that several columns are expected in data files and will be read by EGRET but not used in GTEP. 
+These are still listed as required columns, but the data in them largely does not matter. 
+Many of these are noted below (e.g., ``V Mag`` in ``bus.csv``)
+
 .. _gs_folder_layout:
 
 Step 1: Create the folder layout

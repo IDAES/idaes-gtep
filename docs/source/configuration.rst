@@ -322,7 +322,7 @@ Summary
        ``hydro_advanced``)
    * - ``scale_loads``
      - ``False``
-     - Multiply loads by a built-in growth factor (about 20 times)
+     - Multiply loads by a built-in growth factor (10 - 20 times, depending on the number of stages)
    * - ``scale_texas_loads``
      - ``False``
      - Texas-case-specific load scaling
@@ -370,8 +370,8 @@ Operations and time coupling
    (``PMin MW``), start-up costs, minimum up and down times, and
    fixed O&M charged while committed. When ``False``, thermal units are
    always available between 0 and ``PMax MW``, and start-up costs and
-   fixed O&M are left out. The model is much smaller and faster, but
-   operating costs are lower.
+   fixed O&M are left out. The model is smaller and
+   operating costs are lower, but the operational detail is less.
 
 ``include_redispatch`` (default ``True``)
    Builds the dispatch periods inside each commitment period. Setting
@@ -493,16 +493,12 @@ Pyomo GDP transformation, then pass the model to a solver:
      - Notes
    * - ``gdp.bigm``
      - Big-M reformulation. The usual choice, used in all examples.
-   * - ``gdp.bound_pretransformation``
-     - Optional step before ``gdp.bigm``; can give tighter big-M
-       values.
-   * - ``gdp.hull``
-     - Hull reformulation: a tighter relaxation but a larger model.
-   * - Solver
      - Any Pyomo MILP solver for ``"DC"``, ``"transport"``, and
        ``"CP"``: ``"highs"`` (``pip install highspy``), ``"gurobi"``,
        ``"cplex"``, ``"xpress"``, ... Option names (time limit, MIP gap,
        threads) are those of the solver.
+
+GTEP will likely error with other `gdp` transformation choices, including `gdp.bound_pretransformation` and `gdp.hull`
 
 GTEP itself has no solver configuration options: the solver and its
 options are chosen by the script that runs the model.
