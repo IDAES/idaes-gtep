@@ -139,10 +139,10 @@ def add_representative_period_logical_constraints(b, rep_per):
         """
         idx = commitment_periods.index(commitmentPeriod)
         if cyclic:
-            # cyclic loop sback around in reverse order
+            # cyclic loops back around in reverse order
             # so if commitmentPeriod = 2 then idx = 1; if
             # num_commitment_periods = 8 and num_periods = 4,
-            # then commitmentPeriod =2 returns the commitment periods
+            # then commitmentPeriod = 2 returns the commitment periods
             # indexed by the set [1, 0, 7, 6]
             num_periods = min(num_periods, num_commitment_periods - 1)
             return [
