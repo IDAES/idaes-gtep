@@ -771,12 +771,12 @@ class ExpansionPlanningData:
 
         The series are aligned to the model's time steps (averaged when the
         files are finer, held when they are coarser) and attached to
-        the generators as EGRET time series. The files are not checked
-        here; call :meth:`validate_hydro_timeseries` first (load_prescient
-        does). They are used only when the
-        model option ``hydro_advanced`` is True. A missing file is skipped;
-        units without a column use their ``p_max`` series for both the
-        minimum and the inflow (see model_library/hydropower_generation.py).
+        the generators as EGRET time series. The files are checked in 
+        `load_prescient`, which calls :meth:`validate_hydro_timeseries`.
+        The time series is only used when model option ``hydro_advanced`` 
+        is True. A missing file is skipped; units without a column use their
+        ``p_max`` series for both the minimum and the inflow (see 
+        model_library/hydropower_generation.py).
 
         Note: the existing hydro ``p_max``/``p_min`` series are populated by
         Prescient from REAL_TIME_renewables.csv (the value at the start of

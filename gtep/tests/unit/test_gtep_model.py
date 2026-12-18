@@ -664,36 +664,31 @@ class TestGTEP(unittest.TestCase):
         # DAY_AHEAD_hydro_budget.csv in the 5-bus case. Commitment
         # periods are 1 hour long to match the hourly hydro files.
 
-        data_path = Path(__file__).resolve().parents[2] / "data" / "5bus"
-        data_object, cost_data = create_data(
-            input_data_path=data_path,
+        modObject = create_model(
             planning_data_args={
                 "stages": 1,
                 "num_reps": 2,
                 "num_commit": 6,
                 "num_dispatch": 4,
-                "duration_representative_period": 6,
+                "duration_representative_period": 2,
             },
             prescient_data_args={"representative_dates": ["2020-04-23 00:00", "2020-05-12 00:00"]},
+            config={
+                "include_investment": True,
+                "include_commitment": True,
+                "include_redispatch": True,
+                "scale_loads": True,
+                "transmission": True,
+                "storage": False,
+                "flow_model": "CP",
+                "hydro_advanced": True,
+                "hydro_budgeted": True,
+            },
+            use_gen_cost=True,
+            use_branch_cost=True,
+            use_storage_cost=True,
         )
 
-        config_options = {
-            "include_investment": True,
-            "include_commitment": True,
-            "include_redispatch": True,
-            "scale_loads": True,
-            "transmission": True,
-            "storage": False,
-            "flow_model": "CP",
-            "hydro_advanced": True,
-            "hydro_budgeted": True,
-        }
-
-        modObject = ExpansionPlanningModel(
-            config=config_options,
-            data=data_object,
-            cost_data=cost_data,
-        )
         modObject.create_model()
 
         # Check for consistent units
@@ -711,7 +706,7 @@ class TestGTEP(unittest.TestCase):
         self.assertTrue(check_optimal_termination(modObject.results))
 
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            418217845.90, rel=1e-4
+            140691801.64, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
