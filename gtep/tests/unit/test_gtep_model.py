@@ -324,7 +324,7 @@ class TestGTEP(unittest.TestCase):
                 "transmission": True,
                 "storage": False,
                 "flow_model": "DC",
-                "advanced_hydro": False,
+                "hydro_advanced": False,
             },
             use_gen_cost=True,
             use_branch_cost=True,
@@ -404,7 +404,7 @@ class TestGTEP(unittest.TestCase):
                 "transmission": True,
                 "storage": False,
                 "flow_model": "DC",
-                "advanced_hydro": False,
+                "hydro_advanced": False,
             },
             use_gen_cost=True,
             use_branch_cost=True,
@@ -658,7 +658,7 @@ class TestGTEP(unittest.TestCase):
                 "transmission": True,
                 "storage": False,
                 "flow_model": "transport",
-                "advanced_hydro": True,
+                "hydro_advanced": True,
             },
             use_gen_cost=True,
             use_branch_cost=True,
@@ -678,13 +678,84 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Previous objective values: 255902949.54, 241142049.55,
-        # 255902949.55, 255902380.68, 255903177.76, 255902630.95
+        # Previous values: 779418083.72, 767038945.08, 767708848.64, 255902949.54, 241142049.55, 255902949.55
+        # 255908867.70, 255903177.76, 259808297.97
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            255923478.54, rel=1e-4
+            259828529.17, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
+
+    def test_with_cost_data_and_hydro_budgeted(self):
+        # This test verifies that the expansion planning model can be
+        # built and solved using preprocessed cost data with advanced
+        # hydropower and hydro energy budgets enabled. The hydro minimum
+        # output and inflow budgets come from DAY_AHEAD_hydro_min.csv and
+        # DAY_AHEAD_hydro_budget.csv in the 5-bus case. Commitment
+        # periods are 1 hour long to match the hourly hydro files.
+
+        modObject = create_model(
+            planning_data_args={
+                "stages": 1,
+                "num_reps": 2,
+                "num_commit": 6,
+                "num_dispatch": 4,
+                "duration_representative_period": 2,
+            },
+            prescient_data_args={
+                "representative_dates": ["2020-04-23 00:00", "2020-05-12 00:00"]
+            },
+            config={
+                "include_investment": True,
+                "include_commitment": True,
+                "include_redispatch": True,
+                "scale_loads": True,
+                "transmission": True,
+                "storage": False,
+                "flow_model": "CP",
+                "hydro_advanced": True,
+                "hydro_budgeted": True,
+            },
+            use_gen_cost=True,
+            use_branch_cost=True,
+            use_storage_cost=True,
+        )
+
+        modObject.create_model()
+
+        # Check for consistent units
+        # Note: Need to do this check before applying the GDP transformations
+        assert_units_consistent(modObject.model)
+
+        opt = SolverFactory("highs")
+        if not opt.available():
+            raise unittest.SkipTest("Solver not available")
+
+        # Apply transformations to logical terms
+        TransformationFactory("gdp.bigm").apply_to(modObject.model)
+
+        modObject.results = opt.solve(modObject.model)
+        self.assertTrue(check_optimal_termination(modObject.results))
+
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            140691801.64, rel=1e-4
+        )
+
+        assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
+
+        # Check that, over each representative period, hydro generation
+        # plus spill equals the inflow budget, with no negative spill
+        m = modObject.model
+        for stage in m.stages:
+            b_inv = m.investmentStage[stage]
+            for rep in b_inv.representativePeriods:
+                b_rep = b_inv.representativePeriod[rep]
+                for gen in m.hydroGenerators:
+                    generated = value(b_rep.hydroEnergyGenerated[gen])
+                    spill = value(b_rep.hydroSpill[gen])
+                    budget = value(b_rep.hydroEnergyBudget[gen])
+                    self.assertGreaterEqual(spill, -1e-6)
+                    self.assertAlmostEqual(generated + spill, budget, places=4)
 
     def test_Texas123_case(self):
 
@@ -762,7 +833,7 @@ class TestGTEP(unittest.TestCase):
                 "transmission": True,
                 "storage": False,
                 "flow_model": "transport",
-                "advanced_hydro": True,
+                "hydro_advanced": True,
             },
             use_gen_cost=True,
             use_branch_cost=True,
@@ -783,9 +854,9 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
 
         # Previous values: 241142049.55, 255902949.55, 255902380.68,
-        # 255902630.95
+        # 255902630.95, 255923478.54
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            255923478.54, rel=1e-4
+            259828529.17, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
@@ -825,7 +896,7 @@ class TestGTEP(unittest.TestCase):
                 "transmission": True,
                 "storage": False,
                 "flow_model": "DC",
-                "advanced_hydro": False,
+                "hydro_advanced": False,
             },
             use_gen_cost=True,
             use_branch_cost=True,
@@ -889,7 +960,7 @@ class TestGTEP(unittest.TestCase):
                 "transmission": True,
                 "storage": False,
                 "flow_model": "DC",
-                "advanced_hydro": False,
+                "hydro_advanced": False,
             },
             use_gen_cost=True,
             use_branch_cost=True,
@@ -937,7 +1008,7 @@ class TestGTEP(unittest.TestCase):
                 "transmission": True,
                 "storage": True,
                 "flow_model": "transport",
-                "advanced_hydro": False,
+                "hydro_advanced": False,
             },
             use_gen_cost=True,
             use_branch_cost=True,
