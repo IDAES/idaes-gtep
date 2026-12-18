@@ -69,6 +69,7 @@ def load_all_results(results_dir: Path) -> dict:
         "charging",
         "discharging",
         "rep_days",
+        "rep_period_info",
         "list_load_buses",
         "list_buses",
         "list_generators",
@@ -135,7 +136,6 @@ def main():
         results_path=results_path,
         save_csv=True,
         csv_path=results_path / "analysis_metrics.csv",
-        hours_per_period=1.0,
         cost_units="million",
     )
     logger.info("Analysis metrics saved to %s", results_path / "analysis_metrics.csv")

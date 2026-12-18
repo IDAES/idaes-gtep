@@ -375,32 +375,39 @@ class ExpansionPlanningSolution:
         reserves = {}
         charging = {}
         discharging = {}
+        # Map each dispatch-level variable (by its name on its own
+        # block) to the results dictionary it is saved in. Exact names
+        # are used so that, e.g., renewableCurtailmentInvestment (a
+        # cost in USD) is not saved as curtailment.
+        # thermalReactiveGeneration (MVAr, AC flow models only) is
+        # saved with generation.
+        var_name_to_results = {
+            "loadShed": load_shed,
+            "spinningReserve": reserves,
+            "quickstartReserve": reserves,
+            "thermalGeneration": generation,
+            "thermalReactiveGeneration": generation,
+            "renewableGeneration": generation,
+            "hydroGeneration": generation,
+            "renewableCurtailment": curtailment,
+            "storageCharged": charging,
+            "storageDischarged": discharging,
+        }
+
         for var in m.component_objects(pyo.Var, descend_into=True):
+            results_dict = var_name_to_results.get(var.local_name)
             for index in var:
                 # Save only values above value_threshold to avoid
                 # writing near-zero numerical values. The threshold is
                 # configurable with a default value of 1e-3.
-                if "Shed" in var.name:
-                    if pyo.value(var[index]) >= value_threshold:
-                        load_shed[var.name + "." + str(index)] = pyo.value(var[index])
-                elif "Reserve" in var.name:
-                    if pyo.value(var[index]) >= value_threshold:
-                        reserves[var.name + "." + str(index)] = pyo.value(var[index])
-                elif "powerFlow" in var.name:
+                if var.local_name == "powerFlow":
                     if abs(pyo.value(var[index])) >= value_threshold:
                         power_flow[var.name + "." + str(index)] = pyo.value(var[index])
-                elif "Generation" in var.name:
+                elif results_dict is not None:
                     if pyo.value(var[index]) >= value_threshold:
-                        generation[var.name + "." + str(index)] = pyo.value(var[index])
-                elif "Curtailment" in var.name:
-                    if pyo.value(var[index]) >= value_threshold:
-                        curtailment[var.name + "." + str(index)] = pyo.value(var[index])
-                elif "storageCharged" in var.name:
-                    if pyo.value(var[index]) >= value_threshold:
-                        charging[var.name + "." + str(index)] = pyo.value(var[index])
-                elif "storageDischarge" in var.name:
-                    if pyo.value(var[index]) >= value_threshold:
-                        discharging[var.name + "." + str(index)] = pyo.value(var[index])
+                        results_dict[var.name + "." + str(index)] = pyo.value(
+                            var[index]
+                        )
                 for name in valid_names:
                     if name in var.name:
                         if pyo.value(var[index]) >= value_threshold:
@@ -441,6 +448,30 @@ class ExpansionPlanningSolution:
         rep_days = [pyo.value(m.representativeDate[p]) for p in m.representativePeriods]
         rep_days_weights = {
             pyo.value(m.representativeDate[p]): pyo.value(m.weights[p])
+            for p in m.representativePeriods
+        }
+
+        # Save the date, weight, and durations of each representative
+        # period, keyed by representative period number. These are
+        # used in create_analysis() to compute weighted annual
+        # energy. Durations are in hours.
+        rep_period_info = {
+            str(p): {
+                "date": pyo.value(m.representativeDate[p]),
+                "weight": pyo.value(m.weights[p]),
+                "duration_hr": gtep_model.duration_representative_period[p],
+                "commitment_duration_hr": {
+                    str(c): gtep_model.duration_commitment[p][c]
+                    for c in gtep_model.duration_commitment[p]
+                },
+                "dispatch_duration_hr": {
+                    str(c): {
+                        str(d): gtep_model.duration_dispatch[p][c][d] / 60
+                        for d in gtep_model.duration_dispatch[p][c]
+                    }
+                    for c in gtep_model.duration_dispatch[p]
+                },
+            }
             for p in m.representativePeriods
         }
 
@@ -545,6 +576,7 @@ class ExpansionPlanningSolution:
             "discharging": discharging,
             "rep_days": rep_days,
             "rep_days_weights": rep_days_weights,
+            "rep_period_info": rep_period_info,
             "list_load_buses": load_buses,
             "list_buses": buses,
             "list_generators": generators,
@@ -1202,9 +1234,17 @@ class ExpansionPlanningSolution:
             for i, key in enumerate(block_keys)
         }
 
+        # Store the block positions so read_day_results() can find
+        # each representative period in the plotted time periods.
+        self.block_starts = block_starts
+        self.block_ends = block_ends
+
         # Label the start of each representative period. If a
         # representative-period block has 24 plotted points, also
-        # label its midpoint as 12:00.
+        # label its midpoint as 12:00. If it has more than 24 points
+        # (a multi-day period), also label the start of each
+        # following day. This assumes one plotted point per hour
+        # (one-hour commitment periods with one dispatch period).
         tickvals = []
         ticktext = []
         rep_period_start_indices = []
@@ -1237,6 +1277,16 @@ class ExpansionPlanningSolution:
 
                     tickvals.append(noon_idx)
                     ticktext.append(noon_label)
+
+                for offset in range(24, n_points_in_block, 24):
+                    day_label = (day + pd.Timedelta(hours=offset)).strftime(
+                        "%b-%d 00:00"
+                    )
+                    if multiple_stages:
+                        day_label = f"Stage {stage} {day_label}"
+
+                    tickvals.append(start_idx + offset)
+                    ticktext.append(day_label)
 
         # The x-axis for the bars is integer positions matching the
         # actual number of plotted time periods.
@@ -1401,7 +1451,6 @@ class ExpansionPlanningSolution:
         results_path,
         save_csv=True,
         csv_path=None,
-        hours_per_period=1.0,
         cost_units="million",
     ):
         """This method analyzes the results of a GTEP model run.
@@ -1409,14 +1458,21 @@ class ExpansionPlanningSolution:
         This method reads system information and results from saved
         JSON files to calculate aggregate solution metrics.
 
+        Energy metrics (load, load shed, generation, curtailment, and
+        storage charging/discharging) are annual values in GWh/yr for
+        each investment stage: each saved MW value is multiplied by
+        the duration of its period and by the weight of its
+        representative period (from `rep_period_info.json`). Peak
+        metrics are the largest system-wide total in any single
+        period of each stage. Metrics reported per stage have the
+        stage number in the `stage` column of the metrics table.
+
         :param results_path: Directory containing saved result JSON files.
         :param save_csv: If True, save calculated metrics to CSV.
                          Defaults to True.
         :param csv_path: Optional output path for the metrics CSV file.
                          If not provided, defaults to
                          ``results_path/analysis_metrics.csv``.
-        :param hours_per_period: Duration of each generation time period
-                                 in hours. Defaults to 1.0.
         :param cost_units: Units used for reporting costs. Options
                            are "million" or "billion". Defaults to
                            "million".
@@ -1429,11 +1485,13 @@ class ExpansionPlanningSolution:
 
         metrics_rows = []
 
-        def record_metric(metric, value, units="", category=""):
-            """Record metric."""
+        def record_metric(metric, value, units="", category="", stage=None):
+            """Record metric. `stage` is the investment stage for
+            metrics reported per stage, and None otherwise."""
             row = {
                 "metric": metric,
                 "category": category,
+                "stage": stage,
                 "value": value,
                 "units": units,
             }
@@ -1522,138 +1580,177 @@ class ExpansionPlanningSolution:
                 metric_names["candidate"]: int(candidate_assets),
             }
 
-        def calculate_total_load_gw():
-            """This function reads loads.json and returns total load in
-            GW.
+        # Representative-period weights and durations saved by
+        # save_results_in_json_files(), and the investment stages in
+        # the model.
+        rep_info = load_result_json("rep_period_info.json")
+        model_stages = load_result_json("time_mapping.json").get("stages", [])
+
+        def parse_period_indices(key, num_levels):
+            """This function returns the block indices (stage,
+            representative period, commitment period[, dispatch
+            period]) at the start of a saved result key, e.g.,
+            `investmentStage[1].representativePeriod[2].commitmentPeriod[3].dispatchPeriod[1].thermalGeneration.gen`.
 
             """
+            cids = list(pyo.ComponentUID(key)._cids)
+            if len(cids) <= num_levels:
+                raise ValueError(
+                    f"Expected a result key with at least {num_levels} block "
+                    f"levels, but got '{key}'."
+                )
+            indices = []
+            for _, index in cids[:num_levels]:
+                if len(index) != 1:
+                    raise ValueError(f"Could not parse block indices in '{key}'.")
+                indices.append(index[0])
+            return tuple(indices)
 
+        def weighted_energy_gwh_by_stage(data, level="dispatch"):
+            """This function returns the annual energy (GWh) in each
+            investment stage from MW values saved per dispatch period
+            (level="dispatch") or per commitment period
+            (level="commitment"): the sum of
+            MW * period duration (hr) * representative period weight.
+            Each stage represents one year.
+
+            """
+            by_stage = {stage: 0.0 for stage in model_stages}
+            for key, mw in data.items():
+                if level == "dispatch":
+                    stage, rep, com, disp = parse_period_indices(key, 4)
+                    info = rep_info[str(rep)]
+                    hours = info["dispatch_duration_hr"][str(com)][str(disp)]
+                else:
+                    stage, rep, com = parse_period_indices(key, 3)
+                    info = rep_info[str(rep)]
+                    hours = info["commitment_duration_hr"][str(com)]
+                by_stage[stage] = (
+                    by_stage.get(stage, 0.0) + float(mw) * hours * info["weight"] / 1000
+                )
+            return by_stage
+
+        def peak_gw_by_stage(data, level="dispatch"):
+            """This function returns the largest system-wide total (GW)
+            in any single dispatch period (level="dispatch") or
+            commitment period (level="commitment") in each investment
+            stage.
+
+            """
+            num_levels = 4 if level == "dispatch" else 3
+            totals = {}
+            for key, mw in data.items():
+                period = parse_period_indices(key, num_levels)
+                totals[period] = totals.get(period, 0.0) + float(mw)
+
+            by_stage = {stage: 0.0 for stage in model_stages}
+            for period, total_mw in totals.items():
+                stage = period[0]
+                by_stage[stage] = max(by_stage.get(stage, 0.0), total_mw / 1000)
+            return by_stage
+
+        def record_by_stage(metric, values_by_stage, units, category):
+            """This function records one metric row per investment
+            stage.
+
+            """
+            for stage, value in sorted(values_by_stage.items()):
+                record_metric(
+                    metric=metric,
+                    value=value,
+                    units=units,
+                    category=category,
+                    stage=stage,
+                )
+
+        def calculate_load_metrics():
+            """This function reads loads.json and returns the annual
+            load energy (GWh) and the peak system load (GW) in each
+            investment stage.
+
+            """
             loads_data = load_result_json("loads.json")
 
-            total_mw = sum(float(value) for value in loads_data.values())
-            total_gw = total_mw / 1000
+            total_gwh = weighted_energy_gwh_by_stage(loads_data, level="commitment")
+            peak_gw = peak_gw_by_stage(loads_data, level="commitment")
 
-            record_metric(
-                metric="total_load",
-                value=total_gw,
-                units="GW",
-                category="system_power",
-            )
+            record_by_stage("total_load", total_gwh, "GWh/yr", "system_energy")
+            record_by_stage("peak_load", peak_gw, "GW", "system_power")
 
-            return total_gw
+            return {"total_load_gwh": total_gwh, "peak_load_gw": peak_gw}
 
-        def calculate_total_load_shed_mw():
-            """This function reads load_shed.json and returns total
-            load shed in MW.
+        def calculate_load_shed_metrics():
+            """This function reads load_shed.json and returns the annual
+            load shed (GWh) in each investment stage.
 
             """
-
             load_shed_data = load_result_json("load_shed.json")
 
-            total_load_shed = sum(float(value) for value in load_shed_data.values())
+            total_gwh = weighted_energy_gwh_by_stage(load_shed_data)
 
-            record_metric(
-                metric="total_load_shed",
-                value=total_load_shed,
-                units="MW",
-                category="calculated_in_model",
+            record_by_stage(
+                "total_load_shed", total_gwh, "GWh/yr", "calculated_in_model"
             )
 
-            return total_load_shed
+            return {"total_load_shed_gwh": total_gwh}
 
-        def calculate_total_generation_gw():
-            """This function reads generation.json and returns total
-            generation in GW.
+        def calculate_generation_metrics():
+            """This function reads generation.json and returns the
+            annual generation (GWh) and the peak system generation (GW)
+            in each investment stage.
 
             """
-
             generation_data = load_result_json("generation.json")
 
-            total_mw = sum(float(value) for value in generation_data.values())
-            total_gw = total_mw / 1000
+            total_gwh = weighted_energy_gwh_by_stage(generation_data)
+            peak_gw = peak_gw_by_stage(generation_data)
 
-            record_metric(
-                metric="total_generation",
-                value=total_gw,
-                units="GW",
-                category="system_power",
-            )
+            record_by_stage("total_generation", total_gwh, "GWh/yr", "system_energy")
+            record_by_stage("peak_generation", peak_gw, "GW", "system_power")
 
-            return total_gw
+            return {"total_generation_gwh": total_gwh, "peak_generation_gw": peak_gw}
 
-        def calculate_total_generation_gwh():
-            """This function reads generation.json and returns total
-            generation in GWh.
+        def calculate_curtailment_metrics():
+            """This function reads curtailment.json and returns the
+            annual curtailment (GWh) in each investment stage.
 
             """
-
-            generation_data = load_result_json("generation.json")
-
-            total_mw = sum(float(value) for value in generation_data.values())
-            total_gwh = total_mw * hours_per_period / 1000
-
-            record_metric(
-                metric="total_generation",
-                value=total_gwh,
-                units="GWh",
-                category="system_energy",
-            )
-
-            return total_gwh
-
-        def calculate_total_curtailment_gwh():
-            """This function reads curtailment.json and returns total
-            curtailment in GWh.
-
-            """
-
             curtailment_data = load_result_json("curtailment.json")
 
-            total_mw = sum(float(value) for value in curtailment_data.values())
-            total_gwh = total_mw * hours_per_period / 1000
+            total_gwh = weighted_energy_gwh_by_stage(curtailment_data)
 
-            record_metric(
-                metric="total_curtailment",
-                value=total_gwh,
-                units="GWh",
-                category="calculated_in_model",
+            record_by_stage(
+                "total_curtailment", total_gwh, "GWh/yr", "calculated_in_model"
             )
 
-            return total_gwh
+            return {"total_curtailment_gwh": total_gwh}
 
-        def calculate_storage_operation_gwh():
+        def calculate_storage_operation_metrics():
             """This function reads charging.json and discharging.json
-            and returns total storage charging and discharging in GWh.
+            and returns the annual storage charging and discharging
+            (GWh) in each investment stage.
 
             """
-
-            charging_data = load_result_json("charging.json")
-            discharging_data = load_result_json("discharging.json")
-
-            total_charging_mw = sum(float(value) for value in charging_data.values())
-            total_discharging_mw = sum(
-                float(value) for value in discharging_data.values()
+            charging_gwh = weighted_energy_gwh_by_stage(
+                load_result_json("charging.json")
+            )
+            discharging_gwh = weighted_energy_gwh_by_stage(
+                load_result_json("discharging.json")
             )
 
-            total_charging_gwh = total_charging_mw * hours_per_period / 1000
-            total_discharging_gwh = total_discharging_mw * hours_per_period / 1000
-
-            record_metric(
-                metric="total_storage_charging",
-                value=total_charging_gwh,
-                units="GWh",
-                category="calculated_in_model",
+            record_by_stage(
+                "total_storage_charging", charging_gwh, "GWh/yr", "calculated_in_model"
             )
-            record_metric(
-                metric="total_storage_discharging",
-                value=total_discharging_gwh,
-                units="GWh",
-                category="calculated_in_model",
+            record_by_stage(
+                "total_storage_discharging",
+                discharging_gwh,
+                "GWh/yr",
+                "calculated_in_model",
             )
 
             return {
-                "total_storage_charging_gwh": total_charging_gwh,
-                "total_storage_discharging_gwh": total_discharging_gwh,
+                "total_storage_charging_gwh": charging_gwh,
+                "total_storage_discharging_gwh": discharging_gwh,
             }
 
         def count_installed_assets(asset_set, metric):
@@ -1827,12 +1924,13 @@ class ExpansionPlanningSolution:
             )
         )
 
-        outputs["total_load_gw"] = calculate_total_load_gw()
-        outputs["total_load_shed_mw"] = calculate_total_load_shed_mw()
-        outputs["total_generation_gw"] = calculate_total_generation_gw()
-        outputs["total_generation_gwh"] = calculate_total_generation_gwh()
-        outputs["total_curtailment_gwh"] = calculate_total_curtailment_gwh()
-        outputs.update(calculate_storage_operation_gwh())
+        # Energy and peak metrics are dictionaries keyed by
+        # investment stage.
+        outputs.update(calculate_load_metrics())
+        outputs.update(calculate_load_shed_metrics())
+        outputs.update(calculate_generation_metrics())
+        outputs.update(calculate_curtailment_metrics())
+        outputs.update(calculate_storage_operation_metrics())
         outputs["installed_generators"] = count_installed_assets(
             generators, "installed_generators"
         )
@@ -1860,29 +1958,39 @@ class ExpansionPlanningSolution:
         self,
         rep_days: list,
         target_day: str,
-        target_hour: int | None = None,
+        target_hour: int | str | None = None,
         save_csv: bool = False,
         results_path: Path = None,
+        stage: int | None = None,
     ) -> dict:
         """This method returns load and generation values for a single
-        representative day and, optionally, a single hour from the
+        representative period and, optionally, a single hour from the
         computed stackgraph data.
 
         Parameters
         ----------
         rep_days : list[str]
-            List of representative‑day strings exactly as produced in
-            `create_stackgraph` (e.g. `["2030-02-01 00:00", …]`).
+            List of representative‑period start strings exactly as
+            produced in `create_stackgraph` (e.g.
+            `["2030-02-01 00:00", …]`).
         target_day : str
-            Representative‑day string to inspect (it must appear in `rep_days`).
-        target_hour : int | None, optional
-            Hour of the day (0‑23).  If `None` the method returns the full
-            24‑hour profile for the day; otherwise only the requested hour is
-            returned.
+            Representative‑period start string to inspect (it must
+            appear in `rep_days`).
+        target_hour : int | str | None, optional
+            Index of the plotted time period (dispatch period) from the
+            start of the representative period, from 0 to the number
+            of dispatch periods in it minus 1. This equals the hour
+            when dispatch periods are one hour long. If `None` or
+            `"all"`, the method returns totals over the full
+            representative period; otherwise only the requested
+            period is returned.
         save_csv : bool, default=False
             If True, save calculated metrics to CSV.
         results_path : Path
             Directory containing saved result JSON files.
+        stage : int | None, optional
+            Investment stage to read. Defaults to `None`, which reads
+            the first stage.
 
         Returns
         -------
@@ -1891,8 +1999,10 @@ class ExpansionPlanningSolution:
 
                 {
                 "day": <target_day>,
+                "stage": <stage>,
                 "hour": <hour or "all">,
                 "load_mw": <float>,
+                "load_shed_mw": <float>,
                 "generation_mw": {
                     "<gen_type>": <float>,
                     …
@@ -1901,7 +2011,7 @@ class ExpansionPlanningSolution:
 
         """
 
-        # Locate the day index
+        # Locate the representative period index
         try:
             day_idx = rep_days.index(target_day)
         except ValueError as exc:
@@ -1909,27 +2019,47 @@ class ExpansionPlanningSolution:
                 f"Target day '{target_day}' not found in rep_days."
             ) from exc
 
-        # Decide which indices we need to read
-        if target_hour == "all":
-            # Return the whole 24‑hour slice
-            hour_range = range(24)
-        else:
-            if not (0 <= target_hour <= 23):
-                raise ValueError("The target_hour must be between 0 and 23.")
-            hour_range = [target_hour]
-
-        # NOTE: Test only for the `time_periods` attribute. The three
-        # main data attributes used in this method (self.time_periods,
-        # self.loads_trace, self.load_shed_trace, and self.generation)
-        # are currently created together in `create stackgraph`. If,
-        # in the future, any of them are defined elsewhere, this check
-        # should be updated.
-        if not hasattr(self, "time_periods"):
+        # NOTE: Test only for the `block_starts` attribute. The data
+        # attributes used in this method (self.time_periods,
+        # self.loads_trace, self.load_shed_trace, self.generation,
+        # self.block_starts, and self.block_ends) are currently
+        # created together in `create_stackgraph`. If, in the future,
+        # any of them are defined elsewhere, this check should be
+        # updated.
+        if not hasattr(self, "block_starts"):
             self.create_stackgraph(results_path, rep_days, savefig=False)
+
+        # Find the block of plotted time periods for this stage and
+        # representative period. Blocks can have different lengths
+        # when representative periods have different durations.
+        stages = sorted({block_stage for block_stage, _ in self.block_starts})
+        if stage is None:
+            stage = stages[0]
+        elif stage not in stages:
+            raise ValueError(f"Stage {stage} not found. Available stages: {stages}")
+
+        stage_blocks = [key for key in self.block_starts if key[0] == stage]
+        block_key = stage_blocks[day_idx]
+        block_start = self.block_starts[block_key]
+        n_points = self.block_ends[block_key] - block_start
+
+        # Decide which indices we need to read
+        if target_hour is None or target_hour == "all":
+            # Return the whole representative period
+            target_hour = "all"
+            hour_range = range(n_points)
+        else:
+            if not (0 <= target_hour < n_points):
+                raise ValueError(
+                    f"The target_hour must be between 0 and {n_points - 1} "
+                    f"for the representative period starting {target_day}."
+                )
+            hour_range = [target_hour]
 
         # Create dictionary to collect results
         day_results = {
             "day": target_day,
+            "stage": stage,
             "hour": target_hour,
             "load_mw": 0.0,
             "load_shed_mw": 0.0,
@@ -1943,7 +2073,7 @@ class ExpansionPlanningSolution:
         for hour in hour_range:
             # Global index into the flat `loads_trace` and
             # `time_periods` list
-            flat_idx = day_idx * 24 + hour
+            flat_idx = block_start + hour
             tp = self.time_periods[flat_idx]
 
             # Load
@@ -1979,6 +2109,7 @@ class ExpansionPlanningSolution:
                 writer = csv.writer(f)
 
                 writer.writerow(["day", day_results["day"]])
+                writer.writerow(["stage", day_results["stage"]])
                 writer.writerow(["hour", day_results["hour"]])
                 writer.writerow(["total_load_mw", f"{day_results['load_mw']:.6f}"])
                 writer.writerow(

@@ -269,6 +269,7 @@ class TestObjective(TestCase):
                 "num_dispatch": 1,
                 "duration_representative_period": 6,
             },
+            prescient_data_args={"apply_weights_to_full_year": False},
             config={
                 "include_investment": True,
                 "include_commitment": True,

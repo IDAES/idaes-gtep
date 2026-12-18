@@ -69,6 +69,7 @@ data_object.load_prescient(
         "2020-07-05 00:00": 50,
         "2020-10-14 00:00": 105,
     },
+    apply_weights_to_full_year=False,
 )
 
 # ---------------------------------------------------------------------
@@ -175,7 +176,6 @@ outputs, metrics_df = sol_object.create_analysis(
     results_path=dir_name,
     save_csv=True,
     csv_path=f"{dir_name}/analysis_metrics.csv",
-    hours_per_period=1.0,
     cost_units="million",
 )
 
