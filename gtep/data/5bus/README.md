@@ -14,6 +14,7 @@ This dataset applies the following modifications:
 | File | Modification | Reason |
 |---|---|---|
 | `gen.csv` | Removed original heat rate data from the `HR_avg_0`, `HR_incr_1`, `HR_incr_2`, and `HR_incr_3` columns and populated with arbitrary values | The original data did not provide units for these values |
+| | Divided the original "capex_{year} by 100  | The values were too high, causing investment costs to outweigh operating costs and leading the model to avoid candidate generators when investment was enabled. These adaptations are for tutorial purposes.|
 
 The following heat rate values were removed from `gen.csv`:
 

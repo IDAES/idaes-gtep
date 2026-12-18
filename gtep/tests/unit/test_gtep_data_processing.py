@@ -82,7 +82,7 @@ class TestGTEPDataProcessing(unittest.TestCase):
         # Check specific cost values from the CSV.
         self.assertEqual(
             self.data_processing.cost_dicts["generator"]["capex"][("3_CT", 2025)],
-            872153.867247609,
+            8721.53867247609,
         )
         self.assertEqual(
             self.data_processing.cost_dicts["generator"]["fuel_cost"][("3_CT", 2025)],
@@ -199,7 +199,7 @@ class TestGTEPDataProcessing(unittest.TestCase):
 
         # Verify specific computed values from the known test data.
         self.assertAlmostEqual(
-            cost_dicts["generator"]["capex"][("3_CT", 2025)], 872153.867247609, places=6
+            cost_dicts["generator"]["capex"][("3_CT", 2025)], 8721.53867247609, places=6
         )
         self.assertAlmostEqual(
             cost_dicts["generator"]["fuel_cost"][("3_CT", 2025)],
@@ -332,7 +332,7 @@ class TestGTEPDataProcessing(unittest.TestCase):
         # Verify generator has file-based values
         self.assertAlmostEqual(
             self.data_processing.cost_dicts["generator"]["capex"][("3_CT", 2025)],
-            872153.867247609,
+            8721.53867247609,
             places=6,
         )
 
@@ -372,7 +372,7 @@ class TestGTEPDataProcessing(unittest.TestCase):
         # Verify file-based values.
         self.assertAlmostEqual(
             self.data_processing.cost_dicts["generator"]["capex"][("3_CT", 2025)],
-            872153.867247609,
+            8721.53867247609,
             places=6,
         )
         self.assertEqual(
