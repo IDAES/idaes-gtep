@@ -38,7 +38,7 @@ _supported_flows = {
     "CP": ("gtep.cp", "Copper plate power flow approximation"),
     "ACP": ("gtep.acp", "AC power flow in polar formulation"),
     "ACR": ("gtep.acr", "AC power flow in rectangular formulation"),
-    "transport": ("gtep.transport", "transport"),
+    "transport": ("gtep.transport", "Transport power flow approximation"),
 }
 
 
@@ -108,6 +108,23 @@ def _get_model_config():
                 "continuity across the horizon boundary. If set to "
                 "False, the ramping constraint is omitted for the first "
                 "dispatch period of the first commitment period."
+            ),
+        ),
+    )
+
+    CONFIG.declare(
+        "include_cyclic_commitment",
+        ConfigValue(
+            default=False,
+            domain=Bool,
+            description=(
+                "Enable cyclic unit commitment constraints that link the "
+                "last commitment period of each representative period to "
+                "the first, as if the representative period repeats. If "
+                "set to True, startup, shutdown, state transition, and "
+                "minimum up/down time constraints wrap around the "
+                "representative period. If set to False, these "
+                "constraints are omitted for the first commitment period."
             ),
         ),
     )
