@@ -675,7 +675,9 @@ class TestGTEP(unittest.TestCase):
                 "num_dispatch": 4,
                 "duration_representative_period": 2,
             },
-            prescient_data_args={"representative_dates": ["2020-04-23 00:00", "2020-05-12 00:00"]},
+            prescient_data_args={
+                "representative_dates": ["2020-04-23 00:00", "2020-05-12 00:00"]
+            },
             config={
                 "include_investment": True,
                 "include_commitment": True,
