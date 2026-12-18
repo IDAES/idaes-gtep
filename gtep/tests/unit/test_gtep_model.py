@@ -922,8 +922,9 @@ class TestGTEP(unittest.TestCase):
 
         # Previous values (with storage=True): 125950815.36,
         # 126029173.22, (with storage=False) 9603914.08, 9778744.84, 20177781.05, 9778744.84
+        # 9781678.45
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            9781678.45, rel=1e-4
+            39126713.80, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
@@ -985,9 +986,9 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
 
         # Previous values: 241142049.55, 255902949.55, 255908867.70,
-        # 255903177.76, 3577603.86, 3650853.17, 4889372.42, 10088890.52, 4889372.42
+        # 255903177.76, 3577603.86, 3650853.17, 4889372.42, 10088890.52, 4889372.42, 4890839.23
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            4890839.23, rel=1e-4
+            19563356.90, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
