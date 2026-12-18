@@ -21,6 +21,7 @@ case.
 """
 
 import pandas as pd
+from pathlib import Path
 
 import pyomo.common.unittest as unittest
 import pyomo.environ as pyo
@@ -47,7 +48,9 @@ class TestHydropowerGeneration(unittest.TestCase):
                        representative-period copies, so it is applied
                        to md and to every copy.
         """
-        self.data_object, _ = create_data(
+        data_path = Path(__file__).resolve().parents[3] / "data" / "5bus"
+        data_object, cost_data = create_data(
+            input_data_path=data_path,
             planning_data_args={
                 "stages": 1,
                 "num_reps": 1,
@@ -56,8 +59,9 @@ class TestHydropowerGeneration(unittest.TestCase):
                 "duration_representative_period": 6,
             },
             prescient_data_args={"representative_dates": ["2020-04-23 00:00"]},
-            include_cost_data=False,
         )
+
+        self.data_object = data_object
 
         if modify is not None:
             for md in [self.data_object.md, *self.data_object.representative_data]:
@@ -65,8 +69,8 @@ class TestHydropowerGeneration(unittest.TestCase):
 
         mod_object = ExpansionPlanningModel(
             config=config,
-            data=self.data_object,
-            cost_data=None,
+            data=data_object,
+            cost_data=cost_data,
         )
         mod_object.create_model()
         self.m = mod_object.model
@@ -84,7 +88,18 @@ class TestHydropowerGeneration(unittest.TestCase):
         # The hydro minimum and budget files are read into the
         # generator data as time series for both hydro units, covering
         # every model time step, with values matching the files
-        data_object, _ = create_data(include_cost_data=False)
+        data_path = Path(__file__).resolve().parents[3] / "data" / "5bus"
+        data_object, cost_data = create_data(
+            input_data_path=data_path,
+            planning_data_args={
+                "stages": 1,
+                "num_reps": 1,
+                "num_commit": 6,
+                "num_dispatch": 1,
+                "duration_representative_period": 6,
+            },
+            prescient_data_args={"representative_dates": ["2020-04-23 00:00"]},
+        )
         generators = data_object.md.data["elements"]["generator"]
         time_keys = data_object.md.data["system"]["time_keys"]
 
