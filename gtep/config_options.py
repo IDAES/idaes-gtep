@@ -113,6 +113,23 @@ def _get_model_config():
     )
 
     CONFIG.declare(
+        "include_cyclic_commitment",
+        ConfigValue(
+            default=False,
+            domain=Bool,
+            description=(
+                "Enable cyclic unit commitment constraints that link the "
+                "last commitment period of each representative period to "
+                "the first, as if the representative period repeats. If "
+                "set to True, startup, shutdown, state transition, and "
+                "minimum up/down time constraints wrap around the "
+                "representative period. If set to False, these "
+                "constraints are omitted for the first commitment period."
+            ),
+        ),
+    )
+
+    CONFIG.declare(
         "flow_model",
         ConfigValue(
             default="DC",

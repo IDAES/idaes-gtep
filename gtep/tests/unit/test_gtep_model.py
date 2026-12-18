@@ -349,6 +349,33 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
+        # Check that no thermal generator goes directly from off to on or
+        # from on to off (it must start up or shut down in between)
+        m = modObject.model
+
+        # Ensure that no commitment period goes from on -> off or off -> on; these should
+        # all pass through the shutdown or startup variables first
+        def in_state(comm_block, state, gen):
+            return value(getattr(comm_block, state)[gen].binary_indicator_var) > 0.5
+
+        for stage in m.stages:
+            for rep_block in m.investmentStage[stage].representativePeriod.values():
+                periods = list(rep_block.commitmentPeriods)
+                for prev, curr in zip(periods, periods[1:]):
+                    prev_block = rep_block.commitmentPeriod[prev]
+                    curr_block = rep_block.commitmentPeriod[curr]
+                    for gen in m.thermalGenerators:
+                        for prev_state, curr_state in [
+                            ("genOff", "genOn"),
+                            ("genOn", "genOff"),
+                        ]:
+                            self.assertFalse(
+                                in_state(prev_block, prev_state, gen)
+                                and in_state(curr_block, curr_state, gen),
+                                msg=f"{gen}: {prev_state} -> {curr_state} "
+                                f"in commitment period {curr}",
+                            )
+
         # previous successful objective values: 1524581869.89, 779334165.7, 779344643.1, 779486340.91,
         # 776765960.70, 779494096.65, 723494956.65, 779494096.65, 779518592.60, 779495688.36, 809995020.40
         # 809990529.194
@@ -786,16 +813,9 @@ class TestGTEP(unittest.TestCase):
 
         modObject.results = opt.solve(modObject.model)
 
-        # Comment out the assertion for the objective value since
-        # different values are observed across local, Linux, and
-        # Windows GitHub Actions runs. This is tracked in issue #163.
-        # This assertion will be uncommented once the observed issue
-        # is resolved.
-        # assert value(modObject.model.total_cost_objective) == pytest.approx(20105684865.29, rel=1e-4)
-
-        # self.assertAlmostEqual(
-        #     value(modObject.model.total_cost_objective), 20105684865.29, places=1
-        # )
+        assert value(modObject.model.total_cost_objective) == pytest.approx(
+            19696342600, rel=1e-4
+        )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
@@ -901,10 +921,9 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
 
         # Previous values (with storage=True): 125950815.36,
-        # 126029173.22, (with storage=False) 9603914.08, 9778744.84, 20177781.05
-        # 9778744.84
+        # 126029173.22, (with storage=False) 9603914.08, 9778744.84, 20177781.05, 9778744.84
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            39114979.37, rel=1e-4
+            9781678.45, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
@@ -968,7 +987,7 @@ class TestGTEP(unittest.TestCase):
         # Previous values: 241142049.55, 255902949.55, 255908867.70,
         # 255903177.76, 3577603.86, 3650853.17, 4889372.42, 10088890.52, 4889372.42
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            19557489.69, rel=1e-4
+            4890839.23, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)

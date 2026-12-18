@@ -368,6 +368,7 @@ class ExpansionPlanningSolution:
         valid_names = ["Inst", "Oper", "Disa", "Ext", "Ret"]
         renewable_investments = {}
         dispatchable_investments = {}
+        storage_investments = {}
         load_shed = {}
         power_flow = {}
         generation = {}
@@ -420,6 +421,15 @@ class ExpansionPlanningSolution:
                     if name in var.name and "stor" not in var.name:
                         if pyo.value(var[index].indicator_var) == True:
                             dispatchable_investments[var.name + "." + str(index)] = (
+                                pyo.value(var[index].indicator_var)
+                            )
+                    # Storage status disjuncts (storOperational,
+                    # storInstalled, ...) are saved separately since the
+                    # generation-mix plots expect only gen.csv units in
+                    # dispatchable_investments.
+                    elif name in var.name and "stor" in var.name:
+                        if pyo.value(var[index].indicator_var) == True:
+                            storage_investments[var.name + "." + str(index)] = (
                                 pyo.value(var[index].indicator_var)
                             )
 
@@ -565,6 +575,7 @@ class ExpansionPlanningSolution:
         output_files = {
             "renewable_investments": renewable_investments,
             "dispatchable_investments": dispatchable_investments,
+            "storage_investments": storage_investments,
             "load_shed": load_shed,
             "costs": costs,
             "flows": power_flow,
@@ -1764,9 +1775,14 @@ class ExpansionPlanningSolution:
             investment_files = [
                 "renewable_investments.json",
                 "dispatchable_investments.json",
+                "storage_investments.json",
             ]
 
             for investment_file in investment_files:
+                # storage_investments.json is not written by older versions
+                # adding this to support previous solution runs; could delete later
+                if not os.path.exists(os.path.join(results_path, investment_file)):
+                    continue
                 investment_data = load_result_json(investment_file)
 
                 for asset in asset_set:
@@ -1936,6 +1952,9 @@ class ExpansionPlanningSolution:
         )
         outputs["installed_branches"] = count_installed_assets(
             lines, "installed_branches"
+        )
+        outputs["installed_storage"] = count_installed_assets(
+            storage, "installed_storage"
         )
         outputs.update(calculate_total_costs(cost_units=cost_units))
 
