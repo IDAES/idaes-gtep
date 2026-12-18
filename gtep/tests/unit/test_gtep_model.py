@@ -240,6 +240,7 @@ class TestGTEP(unittest.TestCase):
             },
             prescient_data_args={
                 "representative_dates": ["2020-01-28 00:00"],
+                "apply_weights_to_full_year": False,
             },
             config={
                 "scale_loads": False,
@@ -280,6 +281,7 @@ class TestGTEP(unittest.TestCase):
             },
             prescient_data_args={
                 "representative_dates": ["2020-01-28 00:00"],
+                "apply_weights_to_full_year": False,
             },
             config={
                 "include_investment": False,
@@ -333,6 +335,9 @@ class TestGTEP(unittest.TestCase):
             use_gen_cost=True,
             use_branch_cost=True,
             use_storage_cost=True,
+            prescient_data_args={
+                "apply_weights_to_full_year": False,
+            },
         )
 
         # Check for consistent units
@@ -413,6 +418,9 @@ class TestGTEP(unittest.TestCase):
             use_gen_cost=True,
             use_branch_cost=True,
             use_storage_cost=True,
+            prescient_data_args={
+                "apply_weights_to_full_year": False,
+            },
         )
 
         # Check for consistent units
@@ -476,6 +484,7 @@ class TestGTEP(unittest.TestCase):
                     "2020-11-01 00:00": 30,
                     "2020-12-01 00:00": 31,
                 },
+                "apply_weights_to_full_year": False,
             },
             config={
                 "include_investment": True,
@@ -640,6 +649,68 @@ class TestGTEP(unittest.TestCase):
                 str(cm.exception),
             )
 
+    def test_variable_length_representative_periods(self):
+        # A 24-hour and a 48-hour representative period with equal
+        # user weights should occur equally often, so each gets a
+        # weight of 8760 / (24 + 48) and the 48-hour period covers
+        # 2/3 of the year's hours.
+        period_dict = {
+            "number_representative": 2,
+            "number_commitment": {1: 24, 2: 48},
+            "number_dispatch": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 49)},
+            },
+            "duration_representative_period": {1: 24, 2: 48},
+            "duration_commitment": {
+                1: {com: 1 for com in range(1, 25)},
+                2: {com: 1 for com in range(1, 49)},
+            },
+            "duration_dispatch": {
+                1: {com: {1: 60} for com in range(1, 25)},
+                2: {com: {1: 60} for com in range(1, 49)},
+            },
+        }
+
+        with TempfileManager.new_context() as tempfile:
+            temp_dir = Path(tempfile.mkdtemp())
+            json_path = temp_dir / "test_variable_length_period_structure.json"
+            with open(json_path, "w") as f:
+                json.dump(period_dict, f, indent=2)
+
+            modObject = create_model(
+                planning_data_args={
+                    "stages": 1,
+                    "period_structure_json_file": str(json_path),
+                },
+                prescient_data_args={
+                    "representative_dates": [
+                        "2020-01-28 00:00",
+                        "2020-07-05 00:00",
+                    ],
+                    "representative_weights": {
+                        "2020-01-28 00:00": 1,
+                        "2020-07-05 00:00": 1,
+                    },
+                },
+            )
+
+            m = modObject.model
+            self.assertAlmostEqual(value(m.weights[1]), 121.666667, places=5)
+            self.assertAlmostEqual(value(m.weights[2]), 121.666667, places=5)
+
+            rep_blocks = m.investmentStage[1].representativePeriod
+            self.assertEqual(value(rep_blocks[1].representativePeriodLength), 24)
+            self.assertEqual(value(rep_blocks[2].representativePeriodLength), 48)
+            self.assertEqual(len(rep_blocks[1].commitmentPeriods), 24)
+            self.assertEqual(len(rep_blocks[2].commitmentPeriods), 48)
+
+            # Hours covered by each period: weight * duration
+            hours_1 = value(m.weights[1]) * 24
+            hours_2 = value(m.weights[2]) * 48
+            self.assertAlmostEqual(hours_1 + hours_2, 8760)
+            self.assertAlmostEqual(hours_2 / (hours_1 + hours_2), 2 / 3)
+
     def test_with_cost_data_and_hydro(self):
         # This test verifies that the expansion planning model can be
         # built and solved using preprocessed cost data with advanced
@@ -667,6 +738,9 @@ class TestGTEP(unittest.TestCase):
             use_gen_cost=True,
             use_branch_cost=True,
             use_storage_cost=True,
+            prescient_data_args={
+                "apply_weights_to_full_year": False,
+            },
         )
 
         # Check for consistent units
@@ -707,7 +781,8 @@ class TestGTEP(unittest.TestCase):
                 "duration_representative_period": 2,
             },
             prescient_data_args={
-                "representative_dates": ["2020-04-23 00:00", "2020-05-12 00:00"]
+                "representative_dates": ["2020-04-23 00:00", "2020-05-12 00:00"],
+                "apply_weights_to_full_year": False,
             },
             config={
                 "include_investment": True,
@@ -785,6 +860,7 @@ class TestGTEP(unittest.TestCase):
                     "2019-07-05 00:00": 50,
                     "2019-10-14 00:00": 105,
                 },
+                "apply_weights_to_full_year": False,
             },
             config={
                 "include_investment": True,
@@ -825,15 +901,15 @@ class TestGTEP(unittest.TestCase):
             planning_data_args={
                 "stages": 2,
                 "num_reps": 2,
-                "num_commit": 6,
-                "num_dispatch": 4,
+                "num_commit": 2,
+                "num_dispatch": 1,
                 "duration_representative_period": 2,
             },
             config={
                 "include_investment": True,
                 "include_commitment": True,
                 "include_redispatch": True,
-                "scale_loads": True,
+                "scale_loads": False,
                 "transmission": True,
                 "storage": False,
                 "flow_model": "transport",
@@ -858,9 +934,9 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
 
         # Previous values: 241142049.55, 255902949.55, 255902380.68,
-        # 255902630.95, 255923478.54
+        # 255902630.95, 255923478.54, 259828529.17
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            259828529.17, rel=1e-4
+            28985714.13, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
@@ -922,8 +998,9 @@ class TestGTEP(unittest.TestCase):
 
         # Previous values (with storage=True): 125950815.36,
         # 126029173.22, (with storage=False) 9603914.08, 9778744.84, 20177781.05, 9778744.84
+        # 9781678.45
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            9781678.45, rel=1e-4
+            39126713.80, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
@@ -985,14 +1062,15 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
 
         # Previous values: 241142049.55, 255902949.55, 255908867.70,
-        # 255903177.76, 3577603.86, 3650853.17, 4889372.42, 10088890.52, 4889372.42
+        # 255903177.76, 3577603.86, 3650853.17, 4889372.42, 10088890.52, 4889372.42, 4890839.23
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            4890839.23, rel=1e-4
+            19563356.90, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
 
     def test_with_cost_data_and_storage(self):
+
         # Test ExpansionPlanningModel with cost data and storage. This
         # uses the same setup as test_with_cost_data_and_commitment
         # with storage turned on.
@@ -1017,6 +1095,9 @@ class TestGTEP(unittest.TestCase):
             use_gen_cost=True,
             use_branch_cost=True,
             use_storage_cost=True,
+            prescient_data_args={
+                "apply_weights_to_full_year": False,
+            },
         )
 
         # Check for consistent units

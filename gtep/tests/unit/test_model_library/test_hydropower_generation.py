@@ -137,8 +137,8 @@ class TestHydropowerGeneration(unittest.TestCase):
             "generator"
         ]["1_HYDRO"]
 
-        self.assertEqual(len(gen_data["hydro_p_min"]["values"]), 24)
-        self.assertEqual(len(gen_data["hydro_budgeted"]["values"]), 24)
+        self.assertEqual(len(gen_data["hydro_p_min"]["values"]), 6)
+        self.assertEqual(len(gen_data["hydro_budgeted"]["values"]), 6)
 
         # 2020-04-23, Periods 1-6
         self.assertEqual(gen_data["hydro_p_min"]["values"][:6], [0.0] * 6)
