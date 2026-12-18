@@ -777,7 +777,8 @@ class TestGTEP(unittest.TestCase):
                 "duration_representative_period": 2,
             },
             prescient_data_args={
-                "representative_dates": ["2020-04-23 00:00", "2020-05-12 00:00"]
+                "representative_dates": ["2020-04-23 00:00", "2020-05-12 00:00"],
+                "apply_weights_to_full_year": False,
             },
             config={
                 "include_investment": True,
@@ -929,9 +930,9 @@ class TestGTEP(unittest.TestCase):
         modObject.results = opt.solve(modObject.model)
 
         # Previous values: 241142049.55, 255902949.55, 255902380.68,
-        # 255902630.95, 255923478.54
+        # 255902630.95, 255923478.54, 259828529.17
         assert value(modObject.model.total_cost_objective) == pytest.approx(
-            259828529.17, rel=1e-4
+            28985714.13, rel=1e-4
         )
 
         assert_units_equivalent(modObject.model.total_cost_objective.expr, u.USD)
