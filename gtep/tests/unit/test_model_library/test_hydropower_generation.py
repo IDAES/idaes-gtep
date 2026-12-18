@@ -153,7 +153,7 @@ class TestHydropowerGeneration(unittest.TestCase):
         # With hydro_advanced on, the existing hydro unit is modeled as
         # a hydro generator. Candidate hydro units are not supported, so
         # the candidate is removed from all generator sets and a warning
-        # is logged. THe log is then checked to make sure the line was
+        # is logged. The log is then checked to make sure the line was
         # printed to the log
         with self.assertLogs("gtep.model_library.components", level="WARNING") as log:
             self.create_testing_obj(config={"hydro_advanced": True})
