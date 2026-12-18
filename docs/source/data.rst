@@ -5,25 +5,28 @@ Data
 
 The :class:`ExpansionPlanningData<gtep.gtep_data.ExpansionPlanningData>` class stores data for the
 IDAES-GTEP model. It includes a function to load data
-structured using the Prescient data loader.
+structured using the Prescient data loader (the RTS-GMLC format):
 
 .. code-block::
 
-   def load_prescient(self, data_path, options_dict=None):
+   def load_prescient(
+       self,
+       data_path,
+       representative_dates=None,
+       representative_weights=None,
+       options_dict=None,
+       start_date=None,
+       apply_weights_to_full_year=True,
+       hours_per_year=8760,
+   ):
 
-      self.data_type = "prescient"
-      options_dict = {
-          "data_path": data_path,
-          "input_format": "rts-gmlc",
-          "start_date": "01-01-2020",
-          "num_days": 365,
-          "sced_horizon": 1,
-          "sced_frequency_minutes": 60,
-          "ruc_horizon": 36,
-      }
-
-      prescient_options = PrescientConfig()
-      prescient_options.set_value(options_dict)
+GTEP sets the Prescient options ``num_days=365`` and ``ruc_horizon=36``
+(plus ``data_path`` and ``start_date``) unless ``options_dict`` gives
+other values; all other options, such as ``sced_frequency_minutes=60``,
+keep their Prescient defaults. The arguments are described in
+:ref:`config_data`, and the input files, with the columns each one
+needs, in :ref:`custom_system`. Note that the load and renewable
+time series GTEP uses are read from the ``REAL_TIME`` files.
 
 All the data is stored within the :class:`ExpansionPlanningModel<gtep.gtep_model.ExpansionPlanningModel>` class and
 used for the solution of the model. Table 1 shows a detailed
