@@ -11,9 +11,12 @@ Welcome to idaes-gtep's documentation!
    :caption: Contents:
 
    installation
+   getting_started
    modeling
    data
    solving
+   configuration
+   custom_system
    tutorial
 
 

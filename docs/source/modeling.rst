@@ -73,67 +73,104 @@ by example code).
 **Step 1**: Data allocation
 
 (a) The initial step to create this model is to import the necessary
-    libraries.
-   
+    libraries. The main imports in ``gtep/gtep_model.py`` are:
+
     .. code-block::
 
-       import json
-       import numpy as np
-       import math
-       from math import ceil
-   
-       # Import Pyomo components
-       from pyomo.environ import * 
+       import pyomo.environ as pyo
        from pyomo.environ import units as u
        from pyomo.common.timing import TicTocTimer
-       from pyomo.repn.linear import LinearRepnVisitor
-   
-       from egret.data.model_data import ModelData
-       from egret.model_library.transmission.tx_utils import scale_ModelData_to_pu
-       from config_options import _get_model_config
 
-       # Import IDAES-GTEP functions 
-       from gtep.gtep_model import model_data_references
-       from gtep.gtep_model import model_create_investment_stages
-       from gtep.gtep_model import create_objective_function
+       from gtep.config_options import (
+           _get_model_config,
+           _add_common_configs,
+           _add_investment_configs,
+       )
+       from gtep.gtep_data import ExpansionPlanningData
+       from gtep.gtep_data_processing import DataProcessing
+       import gtep.model_library.components as comps
+       import gtep.model_library.objective as obj_comp
+       from gtep.utils import (
+           generate_period_structure_dict,
+           load_period_structure_from_json,
+           check_period_structure_consistency,
+       )
 
-(b) Continue the creation of the GTEP model by including a new Python
-    `class`, which includes a set of relevant parameters for the
-    solution of the model, as arguments of the function.
+    The formulation itself is split across the modules in
+    ``gtep/model_library`` (``investment``, ``commitment``,
+    ``dispatch``, ``gen``, ``storage``, ``transmission``,
+    ``hydropower_generation``, ``representative_period``,
+    ``components``, ``objective``, and ``scaling``).
+
+(b) The ``ExpansionPlanningModel`` class takes the loaded data, the
+    cost data, and any model options that differ from their defaults.
+    The time structure (number of representative periods and the
+    number and length of commitment and dispatch periods) is taken
+    from the :class:`ExpansionPlanningData<gtep.gtep_data.ExpansionPlanningData>`
+    object, either from its scalar arguments or from a period-structure
+    JSON file. All options are described in :ref:`configuration`.
 
     .. code-block::
 
        class ExpansionPlanningModel:
-            """A generalized generation and
-               transmission expansion planning model.
-	    """
+           """A generalized generation and transmission expansion planning
+           model.
+           """
 
-            def __init__(
-                self,
-                config=None,
-                stages=1,
-                formulation=None,
-                data=None,
-                num_reps=3,
-                len_reps=24,
-                num_commit=24,
-                num_dispatch=4,
-            ):
-            
-                self.stages = stages
-                self.formulation = formulation
-                self.data = data
-                self.num_reps = num_reps
-                self.len_reps = len_reps
-                self.num_commit = num_commit
-                self.num_dispatch = num_dispatch
-                self.config = _get_model_config()
-                self.timer = TicTocTimer()
+           def __init__(
+               self,
+               data: ExpansionPlanningData,
+               cost_data: DataProcessing | None = None,
+               config: dict | None = None,
+               formulation=None,
+           ):
+               self.config = _get_model_config()
+               self.timer = TicTocTimer()
 
-(c) Inside the `ExpansionPlanningModel()` class, we create a concrete
-    Pyomo model object using the `ConcreteModel` component. Within
-    this model, we define several time-dependent parameters for each
-    stage, including:
+               self.stages = data.stages
+               self.data = data
+               self.cost_data = cost_data
+               self.years = data.years
+
+               # Build the period structure from the data object's
+               # scalar arguments, or load it from a JSON file
+               if data.period_structure_json_file:
+                   period_dict = load_period_structure_from_json(
+                       data.period_structure_json_file
+                   )
+               else:
+                   period_dict = generate_period_structure_dict(
+                       data.num_reps,
+                       data.num_commit,
+                       data.num_dispatch,
+                       data.duration_representative_period,
+                       data.save_period_structure_file,
+                   )
+
+               # Check that commitment and dispatch durations add up
+               check_period_structure_consistency(period_dict)
+
+               self.num_reps = period_dict["number_representative"]
+               self.num_commit = period_dict["number_commitment"]
+               self.num_dispatch = period_dict["number_dispatch"]
+               self.duration_representative_period = period_dict[
+                   "duration_representative_period"
+               ]
+               self.duration_commitment = period_dict["duration_commitment"]
+               self.duration_dispatch = period_dict["duration_dispatch"]
+
+               # Add the model options and apply non-default values
+               _add_common_configs(self.config)
+               _add_investment_configs(self.config)
+               if config is not None:
+                   for config_option, config_val in config.items():
+                       self.config[config_option] = config_val
+
+(c) The ``create_model`` method builds a concrete Pyomo model. It
+    attaches the representative-period data and the cost data, declares
+    the model sets (stages, years, and representative periods), and
+    then builds the stages described below. The time-dependent
+    parameters of each stage include:
 
     (1) **Number of Commitment and Dispatch Periods**, which specifies
         the total number of periods allocated for the commitment and
@@ -149,49 +186,43 @@ by example code).
     .. code-block::
 
        def create_model(self):
-           """Create concrete Pyomo model object associated with the ExpansionPlanningModel"""
+           """Create concrete Pyomo model object associated with the
+           ExpansionPlanningModel class"""
 
            self.timer.tic("Creating GTEP Model")
-           m = ConcreteModel()
-    
-           if self.data is None:
-               raise
-           elif type(self.data) is list:
-               m.data_list = self.data
-               m.md = scale_ModelData_to_pu(self.data[0])
-            
-           model_set_declaration(
-               m, self.stages, 
-               rep_per=[i for i in range(1, self.num_reps + 1)]
+           m = pyo.ConcreteModel("GTEP Model")
+           m.config = self.config
+
+           # Data for each representative period
+           m.data_list = self.data.representative_data
+           m.md = m.data_list[0]
+           m.data = self.data
+
+           # Cost data from the DataProcessing class
+           m.mc = self.cost_data
+
+           comps.add_model_sets(
+               m,
+               self.stages,
+               self.years,
+               rep_per=[i for i in range(1, self.num_reps + 1)],
            )
-           m.representativePeriodLength = Param(
-               m.representativePeriods, 
-               within=PositiveReals, 
-               default=24, 
-               units=u.hr
-           ) 
-           m.numCommitmentPeriods = Param(
-               m.representativePeriods,
-               within=PositiveIntegers,
-               default=2,
-               initialize=self.num_commit,
+
+           comps.add_model_parameters(m)
+
+           create_stages(
+               m,
+               self.stages,
+               self.num_commit,
+               self.num_dispatch,
+               self.duration_representative_period,
+               self.duration_commitment,
+               self.duration_dispatch,
            )
-           m.numDispatchPeriods = Param(
-               m.representativePeriods,
-               within=PositiveIntegers,
-               default=2,
-               initialize=self.num_dispatch,
-           )
-           m.commitmentPeriodLength = Param(
-               within=PositiveReals, 
-               default=1, 
-               units=u.hr
-           )
-           m.dispatchPeriodLength = Param(
-               within=PositiveReals, 
-               default=15, 
-               units=u.min
-           )
+
+           obj_comp.create_objective_function(m)
+
+           self.model = m
 
 (d) Create and label data in the model using a data pre-processing
     function. This function ties the input data directly to the model
@@ -200,7 +231,7 @@ by example code).
 
     .. code-block::
 
-       model_data_references(m)
+       comps.add_model_parameters(m)
 
  
 **Step 2:** Define Investment Stage
@@ -222,7 +253,15 @@ by example code).
     
     .. code-block::
 
-       model_create_investment_stages(m, self.stages)
+       create_stages(
+           m,
+           self.stages,
+           self.num_commit,
+           self.num_dispatch,
+           self.duration_representative_period,
+           self.duration_commitment,
+           self.duration_dispatch,
+       )
 
     During the calculation of the operating costs in this stage, we
     establish a connection with the commitment and dispatch
@@ -364,8 +403,8 @@ by example code).
        `renewableGeneration`            Variable            Renewable generation power during the dispatch stage
        `renewableCurtailment`           Variable            Amount of curtailed renewable power
        `hydroGeneration`                Variable            Hydro generation, bounded by `hydroMinimumExpected` and `hydroCapacityExpected`; only with `hydro_advanced`
-       `spinningReserve`                Variable            
-       `quickstartReserve`              Variable
+       `spinningReserve`                Variable            Spinning reserve per thermal generator (reserve requirement constraints are currently inactive)
+       `quickstartReserve`              Variable            Quick-start reserve per thermal generator (reserve requirement constraints are currently inactive)
        `powerFlow`                      Variable             Power flow
        `renewableGenerationSurplus`     Expression           Power surplus per renewable generator
        `renewableCurtailmentCost`       Expression           Cost of curtailment per renewable generator
@@ -390,7 +429,7 @@ by example code).
 
     .. code-block::
 
-       create_objective_function(m)
+       obj_comp.create_objective_function(m)
 
 
 Advanced hydropower
