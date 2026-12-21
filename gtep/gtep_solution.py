@@ -2117,7 +2117,8 @@ class ExpansionPlanningSolution:
 
         if save_csv:
             results_path = os.path.join(
-                results_path, f"day_results_{target_day}_{target_hour}.csv"
+                results_path,
+                f"day_results_{target_day.replace(':', '')}_{target_hour}.csv",
             )
 
             csv_path = os.path.abspath(results_path)
